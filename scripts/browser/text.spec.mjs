@@ -31,16 +31,16 @@ test('the dialog does not cancel native selection gestures in the editor or mess
 });
 test('an incoming diary update preserves selection in an existing message',async({page})=>{
  await open(page);await page.waitForTimeout(100);
- await page.locator('#am .bub.me').evaluate(el=>{const range=document.createRange();range.selectNodeContents(el.querySelector('.message-text')||el);const s=getSelection();s.removeAllRanges();s.addRange(range)});
- expect(await page.evaluate(()=>getSelection().toString())).toBe(message);
+ await page.locator('#am .message-native').evaluate(el=>{el.focus();el.select()});
+ expect(await page.locator('#am .message-native').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd))).toBe(message);
  await page.evaluate(()=>{S.hist[hk()].push({r:'ai',t:'Дополнительный ответ'});loadHist()});
- expect(await page.evaluate(()=>getSelection().toString())).toBe(message);
+ expect(await page.locator('#am .message-native').evaluate(el=>document.activeElement===el&&el.value.slice(el.selectionStart,el.selectionEnd))).toBe(message);
 });
 async function selectAndCopy(page,locator,start,end){
- await locator.evaluate((el,{start,end})=>{const range=document.createRange();if(start==null)range.selectNodeContents(el);else{range.setStart(el.firstChild,start);range.setEnd(el.firstChild,end)}const selection=getSelection();selection.removeAllRanges();selection.addRange(range)},{start,end});
+ await locator.evaluate((el,{start,end})=>{const field=el.matches('textarea')?el:el.querySelector('textarea');if(field){field.focus();field.setSelectionRange(start??0,end??field.value.length);return}const range=document.createRange();if(start==null)range.selectNodeContents(el);else{range.setStart(el.firstChild,start);range.setEnd(el.firstChild,end)}const selection=getSelection();selection.removeAllRanges();selection.addRange(range)},{start,end});
  await page.keyboard.press('Control+c');
 }
-async function captureCopy(page){await page.evaluate(()=>{window.copied=[];document.addEventListener('copy',event=>{const text=getSelection().toString();window.copied.push(text);event.clipboardData.setData('text/plain',text);event.preventDefault()})})}
+async function captureCopy(page){await page.evaluate(()=>{window.copied=[];document.addEventListener('copy',event=>{const field=document.activeElement,text=field?.matches('.message-native')?field.value.slice(field.selectionStart,field.selectionEnd):getSelection().toString();window.copied.push(text);event.clipboardData.setData('text/plain',text);event.preventDefault()})})}
 test('sent text copies natively with lines and emoji without message buttons',async({page})=>{
  await open(page);await captureCopy(page);await expect(page.locator('[data-copy-message],.msg-copy,.msg-tools')).toHaveCount(0);
  await selectAndCopy(page,page.locator('#am .bub.me .message-text'));
@@ -49,6 +49,38 @@ test('sent text copies natively with lines and emoji without message buttons',as
 test('native copying uses only the selected text fragment',async({page})=>{
  await open(page);await captureCopy(page);await selectAndCopy(page,page.locator('#am .bub.me .message-text'),5,13);
  await expect.poll(()=>page.evaluate(()=>window.copied)).toEqual(['кремчиза']);
+});
+test('sent messages use a native readonly control without entering composer layout',async({page})=>{
+ await open(page);const field=page.locator('#am .message-native');await expect(field).toHaveValue(message);await expect(field).toHaveAttribute('readonly','');await expect(field).toHaveAttribute('inputmode','none');
+ await field.click();await expect(field).toBeFocused();await page.keyboard.type('НЕ МЕНЯТЬ');await expect(field).toHaveValue(message);await expect(page.locator('.food-dialog')).not.toHaveClass(/typing/);await expect(page.locator('#vk')).toHaveCount(0);
+});
+test('a word selected by double click copies into the composer using the actual clipboard',async({page})=>{
+ await open(page);const field=page.locator('#am .message-native');const position=await field.evaluate(el=>{const style=getComputedStyle(el),ctx=document.createElement('canvas').getContext('2d');ctx.font=style.font;return {x:ctx.measureText('40 г кре').width,y:parseFloat(style.lineHeight)/2}});await field.dblclick({position});
+ expect(await field.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd))).toBe('кремчиза');
+ await page.keyboard.press('Control+c');await page.locator('#ai').click();await page.keyboard.press('Control+v');await expect(page.locator('#ai')).toHaveText('кремчиза');
+});
+test('selection in an older message survives viewport focus and incoming replies without jumping down',async({page})=>{
+ await open(page);await page.evaluate(()=>{S.hist[hk()]=Array.from({length:22},(_,i)=>({r:'me',t:'Блюдо '+i+' с длинным описанием для проверки прокрутки'}));loadHist()});
+ const field=page.locator('#am .message-native').first();await field.scrollIntoViewIfNeeded();await field.click();await field.evaluate(el=>el.setSelectionRange(6,7));
+ const before=await page.locator('#am').evaluate(el=>el.scrollTop);
+ await page.evaluate(()=>{S.hist[hk()].push({r:'ai',t:'Новый ответ'});loadHist();fixVV()});
+ await expect(field).toBeFocused();expect(await field.evaluate(el=>[el.selectionStart,el.selectionEnd])).toEqual([6,7]);expect(await page.locator('#am').evaluate(el=>el.scrollTop)).toBeCloseTo(before,0);
+});
+test('photo captions stay separate from images and keep exact punctuation and line breaks',async({page})=>{
+ await open(page);const text='40 г & "сыр"\n<продукт> 🧀';
+ await page.evaluate(text=>{S.hist[hk()]=[{r:'me',t:text,img:'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='}];loadHist()},text);
+ await expect(page.locator('#am .bub.me > img')).toHaveCount(1);await expect(page.locator('#am .message-native')).toHaveValue(text);await expect(page.locator('#am .message-select')).toHaveAttribute('data-text',text);
+ const dimensions=await page.locator('#am .message-native').evaluate(el=>({height:el.clientHeight,scroll:el.scrollHeight}));expect(dimensions.height).toBeGreaterThan(0);expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.height+1);
+});
+test('native message fields fit short, wrapped and long words at phone widths',async({page},testInfo)=>{
+ await open(page);const texts=['Бокал полусладкого вина.','Я съел 200 г творога 1% и ещё два варёных яйца. Это мой завтрак.','Первая строка\nВторая строка с эмодзи 🧀','я'.repeat(90)];
+ await page.evaluate(texts=>{S.hist[hk()]=texts.map(t=>({r:'me',t}));loadHist()},texts);
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:844});
+  const metrics=await page.locator('#am .message-native').evaluateAll(fields=>fields.map(el=>({height:el.clientHeight,scroll:el.scrollHeight,width:el.clientWidth,content:el.scrollWidth})));
+  for(const m of metrics){expect(m.height).toBeGreaterThan(0);expect(m.scroll).toBeLessThanOrEqual(m.height+1);expect(m.content).toBeLessThanOrEqual(m.width+1)}
+ }
+ await page.screenshot({path:'.wrangler/native-selection-'+testInfo.project.name+'.png',animations:'disabled'});
 });
 test('the native message context menu is not intercepted',async({page})=>{
  await open(page);const prevented=await page.locator('#am .bub.me .message-text').evaluate(el=>{const event=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});el.dispatchEvent(event);return event.defaultPrevented});expect(prevented).toBe(false);
