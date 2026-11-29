@@ -1,10 +1,12 @@
 import {test,expect} from '@playwright/test';
+const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve}};
 const message='40 г кремчиза\nБез хлеба 🧀';
-async function open(page,{telegram=true,ownKb=false,coach=false}={}){
+async function open(page,{telegram=true,ownKb=false,coach=false,handleApi=null}={}){
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.hostname==='127.0.0.1')return route.continue();
   if(url.hostname==='kalorii-ai.crytime04.workers.dev'){
    const data=route.request().postDataJSON()||{};
+   if(handleApi&&!['access','nutrition'].includes(data.mode))return route.fulfill(await handleApi(data));
    return route.fulfill({json:data.mode==='access'?{allowed:true}:data.mode==='nutrition'?{text:'{"rows":[]}'}:{text:'{"actions":[],"reply":"Тестовый ответ тренера"}'}});
   }
   return route.fulfill({body:'',contentType:'text/javascript'});
@@ -82,4 +84,38 @@ test('live and restored coach messages support native copy without buttons',asyn
  await page.locator('#ci').fill('Привет 💪\nКак дела?');await page.locator('.send').getByRole('button',{name:'Отправить',exact:true}).click();
  await expect(page.locator('#chat .bub.ai').last()).toContainText('Тестовый ответ тренера');await expect(page.locator('[data-copy-message],.msg-copy')).toHaveCount(0);
  await selectAndCopy(page,page.locator('#chat .bub.me .message-text').last());await expect.poll(()=>page.evaluate(()=>window.copied.at(-1))).toBe('Привет 💪\nКак дела?');
+});
+async function record(page,id='ai'){
+ await page.evaluate(()=>{
+  window.voiceStops=0;
+  class Recorder{
+   static isTypeSupported(){return true}
+   constructor(){this.state='inactive';this.mimeType='audio/mp4'}
+   start(){this.state='recording'}
+   stop(){this.state='inactive';window.voiceStops++;queueMicrotask(()=>{this.ondataavailable({data:new Blob(['test audio'])});this.onstop()})}
+  }
+  window.MediaRecorder=Recorder;
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})}});
+  voiceEncode=async()=>['synthetic-audio'];
+ });
+ await page.locator(`[data-voice="${id}"]`).click();await expect(page.locator(`[data-voice="${id}"]`)).toHaveClass(/recording/);await page.evaluate(()=>VOICE.started-=1000);
+}
+const foodAnswer={text:JSON.stringify({actions:[{op:'add',name:'Творог 1%',grams:200,kcal100:80,protein100:16,fat100:1,carbs100:3}],reply:'Добавлено'})};
+test('recording enables send and a double activation transcribes and counts one message',async({page})=>{
+ const gate=deferred(),requests=[];await open(page,{handleApi:async data=>{requests.push(data);return {json:data.mode==='transcribe'?await gate.promise:foodAnswer}}});await record(page);
+ const send=page.locator('.cmp .sb');await expect(send).toBeEnabled();await expect(send).toHaveAttribute('aria-label','Распознать и отправить');await send.click();await expect(send).toBeDisabled();await send.dispatchEvent('click');
+ await expect.poll(()=>requests.length).toBe(1);gate.resolve({text:'Творог 1% 200 г'});
+ await expect.poll(()=>requests.map(r=>r.mode)).toEqual(['transcribe','dish']);await expect.poll(()=>page.evaluate(()=>S.log[cur()]?.length)).toBe(1);expect(await page.evaluate(()=>S.log[cur()][0].g)).toBe(200);expect(await page.evaluate(()=>window.voiceStops)).toBe(1);await expect(page.getByRole('button',{name:'Уточнить блюдо',exact:true})).toHaveCount(0);
+});
+test('the microphone stop leaves an editable transcript and does not count anything',async({page})=>{
+ const requests=[];await open(page,{handleApi:async data=>{requests.push(data);return {json:{text:'Творог 1% 200 г'}}}});await record(page);await page.locator('[data-voice="ai"]').click();await expect(page.locator('#ai')).toHaveText('Творог 1% 200 г');expect(requests.map(r=>r.mode)).toEqual(['transcribe']);expect(await page.evaluate(()=>S.log[cur()]?.length||0)).toBe(0);
+});
+test('send requested while transcription is pending reuses the same audio request',async({page})=>{
+ const gate=deferred(),requests=[];await open(page,{handleApi:async data=>{requests.push(data);return {json:data.mode==='transcribe'?await gate.promise:foodAnswer}}});await record(page);await page.locator('[data-voice="ai"]').click();await expect.poll(()=>requests.length).toBe(1);await page.locator('.cmp .sb').click();gate.resolve({text:'Творог 1% 200 г'});await expect.poll(()=>requests.map(r=>r.mode)).toEqual(['transcribe','dish']);
+});
+test('uncertain recognition stays in the field instead of automatic calculation',async({page})=>{
+ const requests=[];await open(page,{handleApi:async data=>{requests.push(data);return {json:{text:'Творог 200 г',reviewRequired:true}}}});await record(page);await page.locator('.cmp .sb').click();await expect(page.locator('#ai')).toHaveText('Творог 200 г');await expect(page.locator('#toast')).toContainText('Проверьте текст');expect(requests.map(r=>r.mode)).toEqual(['transcribe']);
+});
+test('voice send also submits exactly one question to the coach',async({page})=>{
+ const requests=[];await open(page,{coach:true,handleApi:async data=>{requests.push(data);return {json:data.mode==='transcribe'?{text:'Разбери мой день'}:{text:'{"actions":[],"reply":"Тестовый ответ тренера"}'}}}});await record(page,'ci');await page.locator('.send .sb').click();await expect.poll(()=>requests.map(r=>r.mode)).toEqual(['transcribe','chat']);await expect(page.locator('#chat .bub.me').last()).toContainText('Разбери мой день');
 });

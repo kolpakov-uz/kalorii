@@ -1,4 +1,4 @@
-import {transcriptionBody,transcriptionText} from './voice.js';
+import {transcriptionBody,transcriptionText,groqTranscription} from './voice.js';
 import {verifyTelegramAccess,allowedTelegramIds} from './telegram-auth.js';
 import {issueBrowserAccess,verifyBrowserAccess,revokeBrowsers} from './browser-auth.js';
 import {foodRequest} from './food.js';
@@ -83,9 +83,11 @@ export default{async fetch(req,env){
    if(saved&&saved.ownerId!==access.userId&&!legacy)return j({error:'forbidden'},403);
    subs[id]={ownerId:access.userId,s:{endpoint:s.endpoint,keys:{p256dh:String(s.keys.p256dh),auth:String(s.keys.auth)}},tz:Math.max(-720,Math.min(840,Math.round(+b.tz||0))),cfg:b.cfg||{}}}
   await env.SUBS.put('subs',JSON.stringify(subs));return j({text:'ok'})}
+ if(b.requestId!==undefined&&(typeof b.requestId!=='string'||!/^[a-zA-Z0-9_.-]{1,100}$/.test(b.requestId)))return j({error:'bad_request_id',retryable:false},400);
  let body;
  if(b.mode=='transcribe'){
   try{body=transcriptionBody(b.audio)}catch{return j({error:'bad_audio',retryable:false},400)}
+  const speech=await groqTranscription(env,body);if(speech)return j(speech);
  }else if(b.mode=='photo'||b.mode=='dish'&&typeof b.text=='string'){
   try{body=foodRequest(b)}catch(error){return j({error:error.message},error.status||400)}
  }else if(b.mode=='chat'&&Array.isArray(b.messages)){
@@ -93,7 +95,6 @@ export default{async fetch(req,env){
   if(!m.length||m.at(-1).role!='user')return j({error:'bad'},400);
   body={systemInstruction:{parts:[{text:SYS+'\n'+MOTIVATION+'\n'+WORKOUT_RULES+'\n\n'+String(b.context||'').slice(0,6000)}]},contents:m,generationConfig:{responseMimeType:'application/json',maxOutputTokens:900,temperature:.5}};
  }else return j({error:'bad'},400);
- if(b.requestId!==undefined&&(typeof b.requestId!=='string'||!/^[a-zA-Z0-9_.-]{1,100}$/.test(b.requestId)))return j({error:'bad_request_id',retryable:false},400);
  const taskScope=b.requestId?await hid(access.userId+'|'+b.requestId):'';
  let r;
  try{r=await withReserve(env,body,b.mode,signal=>generateContent(env,body,b.mode,taskScope,signal))}

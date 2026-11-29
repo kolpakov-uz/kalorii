@@ -1,7 +1,16 @@
-/* Audio and drafts stay in memory. A transcript is never submitted automatically. */
+/* Audio stays in memory. Sending a recording is an explicit, one-shot action. */
 let VOICE=null,VOICE_RETRY=null;
 const MIC_ICON='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>';
 function voiceButton(id){return `<button type="button" class="mic" data-voice="${id}" aria-label="Ввести голосом" title="Ввести голосом" onpointerdown="event.preventDefault()" onclick="voiceToggle('${id}')">${MIC_ICON}</button>`}
+function voiceCanSend(id){return !!(VOICE&&VOICE.id===id&&!VOICE.autoSend&&['recording','processing'].includes(VOICE.phase))}
+function voiceDraft(target){return (typeof ChatText==='undefined'?target.textContent:ChatText.value(target)).trim()}
+function voiceContext(id){return {key:id==='ai'&&typeof hk==='function'?hk():'',reply:id==='ai'&&typeof foodReply!=='undefined'?foodReply:null,file:id==='ai'&&typeof AF!=='undefined'?AF:null}}
+function voiceSend(id){
+ const s=VOICE;if(!voiceCanSend(id))return false;
+ s.autoSend=true;s.sendContext=voiceContext(id);s.sendDraft=voiceDraft(s.target);
+ if(s.phase==='recording'){s.phase='stopping';voicePaint();s.recorder.stop()}else{voiceStatus(s,'Распознаю и отправлю сообщение…');voicePaint()}
+ return true;
+}
 function voicePaint(){
  document.querySelectorAll('[data-voice]').forEach(b=>{const active=VOICE&&b.dataset.voice==VOICE.id,recording=!!active&&VOICE.phase=='recording';b.disabled=!!VOICE&&!active;b.classList.toggle('recording',recording);if(!recording)b.style?.removeProperty('--voice-level');b.setAttribute('aria-label',active?(recording?'Остановить запись':'Отменить голосовой ввод'):'Ввести голосом');b.innerHTML=recording?'<span class="mic-stop"></span>':MIC_ICON});
  document.querySelectorAll('.ce').forEach(t=>sbtn(t));
@@ -83,7 +92,7 @@ function voiceWaitReason(code){return code==='rate'?'Слишком частые
 async function voiceRequest(s,audio){
  for(let attempt=0;attempt<2;attempt++){
   if(VOICE!==s)throw Error('cancelled');
-  const pause=Math.max(0,(s.notBefore||0)-Date.now(),s.lastRequest?s.lastRequest+5200-Date.now():0);
+  const pause=Math.max(0,(s.notBefore||0)-Date.now());
   if(pause)await voiceDelay(s,pause);
   if(VOICE!==s)throw Error('cancelled');
   s.notBefore=0;
@@ -100,6 +109,7 @@ async function voiceRequest(s,audio){
     throw Object.assign(Error(code),{transient,retryAfter:voiceRetryAfter(response,data)});
    }
    if(typeof data.text!=='string')throw Object.assign(Error('transcript'),{transient:true});
+   if(data.reviewRequired===true)s.reviewRequired=true;
    return data.text.trim();
   }catch(error){
    if(VOICE!==s)throw error;
@@ -113,7 +123,8 @@ async function voiceRequest(s,audio){
 }
 function voiceInsert(s,text){
  if(!text||VOICE!==s||!s.target.isConnected)return;
- kbFlush();const existing=s.target.textContent.trim();s.target.textContent=existing+(existing?' ':'')+text;
+ kbFlush();const existing=voiceDraft(s.target);if(s.autoSend&&existing!==s.sendDraft){s.autoSend=false;s.draftChanged=true}s.target.textContent=existing+(existing?' ':'')+text;
+ if(s.autoSend)s.sendDraft=voiceDraft(s.target);
  if(typeof CK!='undefined'&&CK&&KT===s.target)kbSync(true);gr(s.target);
 }
 function voiceKeepForRetry(s){
@@ -143,7 +154,12 @@ async function voiceFinish(s){
    voiceInsert(s,text);s.hasSpeech=!!(s.hasSpeech||text);s.nextPart=i+1;
   }
   if(!s.hasSpeech){voiceCancel();toast('Говорите чуть ближе к микрофону и попробуйте снова.',{type:'warning',title:'Не удалось расслышать'});return}
-  voiceCancel();toast('Проверьте и при необходимости отредактируйте перед отправкой.',{type:'success',title:'Текст готов'});
+  const context=voiceContext(s.id),sameContext=!s.sendContext||context.key===s.sendContext.key&&context.reply===s.sendContext.reply&&context.file===s.sendContext.file;
+  const send=s.autoSend&&!s.reviewRequired&&sameContext&&!s.submitted;
+  if(send)s.submitted=true;
+  voiceCancel();
+  if(send){if(s.id==='ai'&&typeof sendFood==='function')await sendFood();else if(s.id==='ci'&&typeof ask==='function')await ask();return}
+  toast(s.reviewRequired?'Речь распознана неуверенно. Проверьте текст перед отправкой.':s.draftChanged||!sameContext?'Черновик или выбранный день изменился. Проверьте текст и отправьте вручную.':'Проверьте и при необходимости отредактируйте перед отправкой.',{type:s.reviewRequired?'warning':'success',title:'Текст готов'});
  }catch(e){if(VOICE!==s)return;voiceFailure(s,e);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)voiceCancel()});

@@ -47,6 +47,28 @@ function recording(x,parts=['one']){
  x.c.encodedParts=parts;
  x.run("voiceEncode=async()=>encodedParts;voiceDelay=async()=>{};VOICE={id:'ai',target:document.getElementById('ai'),started:Date.now()-1000,chunks:[new Blob(['audio'])],recorder:{mimeType:'audio/mp4'},stream:{getTracks:()=>[]}}");
 }
+test('recording send stops once and submits the completed transcript exactly once',async()=>{
+ let stopped=0,sent=0;const x=setup({sendFood:async()=>{sent++;assert.equal(x.target.textContent,'Уже набрано Два яйца.')},fetch:async()=>({ok:true,json:async()=>({text:'Два яйца.'})})});recording(x);
+ x.c.stopped=()=>stopped++;x.run("VOICE.phase='recording';VOICE.recorder.stop=stopped;globalThis.session=VOICE");assert.equal(x.run("voiceCanSend('ai')"),true);assert.equal(x.run("voiceSend('ai')"),true);assert.equal(x.run("voiceSend('ai')"),false);assert.equal(stopped,1);
+ await x.run('voiceFinish(session)');await x.run('voiceFinish(session)');assert.equal(sent,1);assert.equal(x.run('VOICE'),null);
+});
+test('send may be requested during transcription without starting a second request',async()=>{
+ let resolve,sent=0,calls=0;const x=setup({sendFood:async()=>sent++,fetch:async()=>{calls++;return await new Promise(r=>resolve=r)}});recording(x);const pending=x.run('voiceFinish(VOICE)');await new Promise(r=>setTimeout(r,0));assert.equal(x.run("voiceSend('ai')"),true);resolve({ok:true,json:async()=>({text:'Рис 200 г'})});await pending;assert.equal(calls,1);assert.equal(sent,1);
+});
+test('uncertain or empty speech never auto-sends an existing draft',async()=>{
+ for(const payload of [{text:'Два яйца',reviewRequired:true},{text:''}]){let sent=0;const x=setup({sendFood:async()=>sent++,fetch:async()=>({ok:true,json:async()=>payload})});recording(x);x.run("VOICE.phase='processing';voiceSend('ai')");await x.run('voiceFinish(VOICE)');assert.equal(sent,0);assert.ok(x.target.textContent.startsWith('Уже набрано'))}
+});
+test('edited draft or changed diary context cancels automatic submission while retaining recognized text',async()=>{
+ for(const change of ['draft','day']){
+  let resolve,sent=0,day='first';const x=setup({hk:()=>day,sendFood:async()=>sent++,fetch:async()=>await new Promise(r=>resolve=r)});recording(x);x.run("VOICE.phase='processing';voiceSend('ai')");const pending=x.run('voiceFinish(VOICE)');await new Promise(r=>setTimeout(r,0));if(change==='draft')x.target.textContent='Новый черновик';else day='other';resolve({ok:true,json:async()=>({text:'Два яйца'})});await pending;assert.equal(sent,0);assert.ok(x.target.textContent.endsWith('Два яйца'));
+ }
+});
+test('the coach follows the same explicit voice-send path',async()=>{
+ let sent=0;const x=setup({ask:async()=>sent++,fetch:async()=>({ok:true,json:async()=>({text:'Разбери мой день'})})});recording(x);x.run("VOICE.id='ci';VOICE.phase='processing';voiceSend('ci')");await x.run('voiceFinish(VOICE)');assert.equal(sent,1);
+});
+test('cancelling an explicitly sent recording prevents late automatic submission',async()=>{
+ let resolve,sent=0;const x=setup({sendFood:async()=>sent++,fetch:async()=>await new Promise(r=>resolve=r)});recording(x);x.run("VOICE.phase='processing';voiceSend('ai')");const pending=x.run('voiceFinish(VOICE)');await new Promise(r=>setTimeout(r,0));x.run('voiceCancel()');resolve({ok:true,json:async()=>({text:'Поздний текст'})});await pending;assert.equal(sent,0);assert.equal(x.target.textContent,'Уже набрано');
+});
 
 test('temporary upstream failure automatically retries the same audio and inserts once',async()=>{
  let calls=0;const sent=[],notices=[];
@@ -172,7 +194,7 @@ test('cancelling the real countdown stops future requests, clears timers and pre
 test('exhausting two delayed attempts retains only the failed fragment and manual retry keeps its new pause',async()=>{
  let recovered=false;
  const z=controlledRecording((request)=>request.audio==='one'?reply(200,{text:'Первая часть.'}):recovered?reply(200,{text:'Вторая часть.'}):reply(503,{error:'unavailable',retryable:true,retryAfter:10}),['one','two']);
- const pending=z.x.run('voiceFinish(VOICE)');await flush();await z.advance(5200);assert.equal(z.requests.length,2);await z.advance(10000);await pending;
+ const pending=z.x.run('voiceFinish(VOICE)');await flush();assert.equal(z.requests.length,2);await z.advance(10000);await pending;
  assert.equal(z.requests.length,3);assert.equal(z.x.target.textContent,'Уже набрано Первая часть.');assert.equal(z.x.run('VOICE_RETRY.nextPart'),1);
  recovered=true;const repeated=z.x.run('voiceRetry()');await flush();await z.advance(9999);assert.equal(z.requests.length,3);await z.advance(1);await repeated;
  assert.deepEqual(z.requests.map(request=>request.audio),['one','two','two','two']);assert.equal(z.x.target.textContent,'Уже набрано Первая часть. Вторая часть.');

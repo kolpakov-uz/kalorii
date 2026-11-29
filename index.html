@@ -242,7 +242,7 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 .food-dialog .grab{display:none}.food-dialog .ad{width:100%;max-width:680px;margin:0 auto}
 .food-dialog .adh,.food-dialog .seg,.food-dialog #fq,.food-dialog #pv,.food-dialog .cmp,.food-dialog .voice-status{flex-shrink:0}
 .food-progress{display:flex;align-items:center;gap:10px;line-height:1.5}.food-progress .dots{flex-shrink:0}.food-retry{display:block;margin-top:12px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--acc);font:700 13px Manrope,system-ui,sans-serif;cursor:pointer}
-.food-followup{display:block;margin-top:8px;padding:4px 0;background:none;border:0;color:var(--acc);font:600 12px Manrope,system-ui,sans-serif;cursor:pointer}.food-reply{display:flex;flex-shrink:0;align-items:center;gap:8px;padding:8px 12px;margin-top:6px;border-left:3px solid var(--acc);border-radius:10px;background:var(--card);font-size:12px;color:var(--mut)}.food-reply[hidden]{display:none}.food-reply span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.food-reply .x{flex:none}
+.food-reply{display:flex;flex-shrink:0;align-items:center;gap:8px;padding:8px 12px;margin-top:6px;border-left:3px solid var(--acc);border-radius:10px;background:var(--card);font-size:12px;color:var(--mut)}.food-reply[hidden]{display:none}.food-reply span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.food-reply .x{flex:none}
 @media(max-width:360px){.food-dialog .adh{flex-wrap:wrap;gap:8px}.food-dialog .adh h2{font-size:20px}.food-dialog .dchip{font-size:12px;padding:8px}.food-dialog .seg{margin-top:8px}}
 .access-link{display:block;text-align:center;text-decoration:none;color:var(--ink)}nav.tabs[hidden]{display:none}
 .goal-top{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}.goal-delta{border-radius:9px;padding:5px 8px;font-size:11px;font-weight:700;white-space:nowrap}.goal-delta.down{color:color-mix(in srgb,var(--c) 80%,var(--ink));background:color-mix(in srgb,var(--c) 10%,var(--card))}.goal-delta.up{color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card))}.goal-delta.neutral{color:var(--mut);background:var(--bg)}
@@ -273,7 +273,7 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <script src="diary-transfer.js"></script>
 <script src="notifications.js"></script>
 <script src="telegram-access.js?v=browser1"></script>
-<script src="voice.js?v=retry2"></script>
+<script src="voice.js?v=send1"></script>
 <script>
 const $=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const API='https://kalorii-ai.crytime04.workers.dev',VAPID='BLUkRGWHKuz1TYcfLPUf_TXspMMi-wUXHV5l7CLxRW7AtFNGD7UczkqgTdlNpqbmaZAkwOiuzCh49tyJxNZDdSo',KEY=KaloriiTelegram.storageKey('kalorii-v1'),MEALS=[['b','Завтрак'],['l','Обед'],['d','Ужин'],['s','Перекус']];
@@ -378,7 +378,7 @@ const foodQueue=FoodTasks.queue(2);
 let foodReply=null;
 const PLUS='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',UP='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
 function thumb(f){return new Promise(ok=>{const i=new Image();i.onload=()=>{const k=Math.min(1,240/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.55))};i.onerror=()=>ok('');i.src=URL.createObjectURL(f)})}
-function sbtn(t){const b=t.closest('.cmp,.send').querySelector('.sb');if(b)b.disabled=!!VOICE||(!val(t)&&!AF)}
+function sbtn(t){const b=t.closest('.cmp,.send').querySelector('.sb');if(!b)return;const ready=!!VOICE&&typeof voiceCanSend==='function'&&voiceCanSend(t.id);b.disabled=VOICE?!ready:(!val(t)&&!AF);b.setAttribute?.('aria-label',ready?'Распознать и отправить':'Отправить');b.title=ready?'Завершить запись, распознать и отправить':'Отправить'}
 function gr(t){if(!t.textContent)t.innerHTML='';sbtn(t)}
 const val=e=>(typeof ChatText==='undefined'?e.textContent||'':ChatText.value(e)).trim();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),hk=()=>cur()+'|'+meal;
@@ -398,12 +398,11 @@ function msgHtml(m){
  if(m.r==='me'){const body=(m.img?`<img class="ph" alt="" src="${m.img}">`:'')+esc(m.t||'');return `<div class="bub me">${m.t?.trim()?text(body):body}</div>`}
  const job=foodJobs.get(m.lbl);
  if(job)return `<div class="bub ai" id="${job.id}">${foodJobContent(job)}</div>`;
- const reply=FoodTasks.valid(m.thread)?`<button class="food-followup" title="Исправить вес или состав этого блюда" onclick="replyFood('${m.thread}')">Уточнить блюдо</button>`:'';
- if(m.ids?.length)return `<div class="bub ai">${resHtml(m.ids,cur(),meal,m.lbl)}${m.t?`<small class="ok" style="color:var(--ink)">${esc(m.t)}</small>`:''}${reply}</div>`;
- return `<div class="bub ai">${text(esc(m.t||''))}${reply}</div>`;
+ if(m.ids?.length)return `<div class="bub ai">${resHtml(m.ids,cur(),meal,m.lbl)}${m.t?`<small class="ok" style="color:var(--ink)">${esc(m.t)}</small>`:''}</div>`;
+ return `<div class="bub ai">${text(esc(m.t||''))}</div>`;
 }
 function loadHist(){FoodTasks.prepare(S.hist[hk()]||[]);restoreFoodJobs(cur(),meal);const c=$('#am'),H=(S.hist[hk()]||[]).filter(m=>m.r=='me'||m.t||(m.ids||[]).some(id=>items(cur()).some(x=>x.id==id))),L=items(cur()).filter(x=>x.m==meal),ref=new Set(H.flatMap(m=>m.ids||[])),un=L.filter(x=>!ref.has(x.id)),h=(un.length?[{ids:un.map(x=>x.id)}]:[]).concat(H);
- const selecting=typeof ChatText!=='undefined'&&(ChatText.hasSelection(c)||ChatText.hasSelection($('#ai'))),html=h.length?h.map(m=>{const value=msgHtml(m);return typeof ChatText==='undefined'?value:value.replace('<div ',`<div data-message-key="${esc(ChatText.key(m))}" `)}).join(''):'<p class="hint">Напишите, что вы съели, или добавьте фото. Новые блюда считаются независимо; для исправления выберите «Уточнить блюдо».</p>';
+ const selecting=typeof ChatText!=='undefined'&&(ChatText.hasSelection(c)||ChatText.hasSelection($('#ai'))),html=h.length?h.map(m=>{const value=msgHtml(m);return typeof ChatText==='undefined'?value:value.replace('<div ',`<div data-message-key="${esc(ChatText.key(m))}" `)}).join(''):'<p class="hint">Напишите, что вы съели, или добавьте фото. Новые блюда считаются независимо. Уточнение веса или состава можно написать следующим сообщением.</p>';
  if(typeof ChatText==='undefined')c.innerHTML=html;else ChatText.reconcile(c,html);if(!selecting)c.scrollTop=1e5;drawFoodReply()}
 function setMeal(m){foodReply=null;meal=m;document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.m==m));loadHist();drawFq()}
 function pickDay(v){if(!v)return;foodReply=null;setDay(v);const l=$('#dl');if(l)l.textContent=dlab(cur());loadHist();drawFq()}
@@ -530,7 +529,7 @@ function foodHistory(day,mk,newPhoto,before=Infinity,thread,requestText=''){
 }
 function foodJobContent(job){
  const status=`<span class="food-progress" role="status" aria-live="polite" aria-busy="${job.busy}">${job.busy?'<span class="dots"><i></i><i></i><i></i></span>':''}<span>${esc(job.busy?job.status:job.notice.t)}</span></span>`;
- return status+(job.busy?'':`<button class="food-retry" onclick="retryFood('${job.id}')">Продолжить расчёт</button>`)+`<button class="food-followup" title="Исправить вес или состав этого блюда" onclick="replyFood('${job.thread}')">Уточнить блюдо</button>`;
+ return status+(job.busy?'':`<button class="food-retry" onclick="retryFood('${job.id}')">Продолжить расчёт</button>`);
 }
 function paintFoodJob(job){const bubble=document.getElementById(job.id);if(bubble)bubble.innerHTML=foodJobContent(job)}
 function refreshFoodView(){if(!VOICE&&(typeof V==='undefined'||V!=='coach'))render()}
@@ -608,7 +607,7 @@ async function retryFood(id){
  return runFoodJob(job);
 }
 async function sendFood(){
- if(VOICE)return toast('Сначала завершите голосовой ввод.');
+ if(VOICE){if(VOICE.id==='ai')return voiceSend('ai');return toast('Сначала завершите голосовой ввод.')}
  kbFlush();
  const input=$('#ai');let text=val(input);const file=AF;
  if((!text&&!file)||sendFood.b)return;
@@ -736,7 +735,7 @@ function coachResponse(raw){
  }
  return response;
 }
-async function ask(t){if(VOICE)return toast('Сначала завершите голосовой ввод.');kbFlush();const i=$('#ci'),text=(t||(i&&val(i))||'').trim();if(!text||ask.b)return;if(i){i.textContent='';kbSync(1);i.focus();sbtn(i)}ask.b=1;const c=$('#chat');if(!S.chat.length)c.innerHTML='';
+async function ask(t){if(VOICE){if(!t&&VOICE.id==='ci')return voiceSend('ci');return toast('Сначала завершите голосовой ввод.')}kbFlush();const i=$('#ci'),text=(t||(i&&val(i))||'').trim();if(!text||ask.b)return;if(i){i.textContent='';kbSync(1);i.focus();sbtn(i)}ask.b=1;const c=$('#chat');if(!S.chat.length)c.innerHTML='';
  c.append(bub('user',text,1));const box=bub('ai','',1);box.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';c.append(box);const turns=S.chat.slice(-8).map(m=>({...m}));while(turns.length&&turns[0].role!='user')turns.shift();S.chat.push({role:'user',content:text});toBot(1);
  let out='',acts=[];
  try{
