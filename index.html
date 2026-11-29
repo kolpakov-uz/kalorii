@@ -262,7 +262,10 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <div id="app"></div><div id="sheet"></div><nav class="tabs"><div id="tabs"></div></nav><div id="toast" role="status" aria-live="polite" aria-atomic="true" inert></div>
 <input type="file" id="diary-file" accept="application/json,.json" hidden onchange="previewDiary(this.files[0])">
 <script src="goal-progress.js?v=motivation1"></script>
-<script src="goal-ui.js?v=motivation1"></script>
+<script src="goal-ui.js?v=progress2"></script>
+<script src="progress-data.js?v=calendar1"></script>
+<script src="progress-ui.js?v=calendar1"></script>
+<link rel="stylesheet" href="progress.css?v=calendar1">
 <script src="food-request.js?v=retry3"></script>
 <script src="food-tasks.js?v=tasks1"></script>
 <script src="chat-text.js?v=native3"></script>
@@ -287,7 +290,7 @@ let S={profile:null,log:{},water:{},weights:[],custom:null,foods:[],goal:null,me
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 let lastSync='',syncT,PUSH=false,DAY=null;
 const cur=()=>DAY||today();
-S.foods=S.foods||[];S.weights=S.weights||[];S.hist=S.hist||{};S.meas=S.meas||[];S.coachMode=S.coachMode||'strict';S.wk=S.wk||[];S.wkGoal=S.wkGoal||3;S.wkPlanMinutes=Number.isInteger(S.wkPlanMinutes)&&S.wkPlanMinutes>=15&&S.wkPlanMinutes<=180&&S.wkPlanMinutes%15===0?S.wkPlanMinutes:45;S.dc=S.dc||{};
+S.foods=S.foods||[];S.weights=S.weights||[];S.hist=S.hist||{};S.meas=S.meas||[];S.coachMode=S.coachMode||'strict';S.wk=S.wk||[];S.wkGoal=Number.isInteger(S.wkGoal)&&S.wkGoal>=0&&S.wkGoal<=7?S.wkGoal:3;S.wkPlanMinutes=Number.isInteger(S.wkPlanMinutes)&&S.wkPlanMinutes>=15&&S.wkPlanMinutes<=180&&S.wkPlanMinutes%15===0?S.wkPlanMinutes:45;S.dc=S.dc||{};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){return false}schedSync();return true};
 DishCatalog.init(S);
 Nutrition.merge(S,NutritionSeed);
@@ -347,9 +350,9 @@ function render(){voiceCancel();telegramBackState();NutritionUI.start();
  $('#browser-link').hidden=!KaloriiTelegram.active||!PrivateAccess.allowed;
  $('#tabs').parentElement.hidden=!PrivateAccess.allowed;
  if(!PrivateAccess.allowed){$('#sheet').innerHTML='';unlockBody();telegramBackState();$('#app').innerHTML=PrivateAccess.markup(!!S.profile||Object.keys(S.log).length>0);return}
- $('#tabs').innerHTML=[['today','Сегодня'],['goal','Цель'],['coach','ИИ-тренер'],['stats','Прогресс'],['set','Настройки']].map(([k,n])=>`<button class="${V==k?'on':''}" aria-label="${n}" onclick="go('${k}')"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg></button>`).join('');
+ $('#tabs').innerHTML=[['today','Дневник'],['goal','Прогресс'],['coach','Тренер'],['set','Настройки']].map(([k,n])=>`<button class="${V===k||V==='stats'&&k==='goal'?'on':''}" ${V===k||V==='stats'&&k==='goal'?'aria-current="page"':''} aria-label="${n}" onclick="go('${k}')"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg><span>${n}</span></button>`).join('');
  if(!S.profile){$('#app').innerHTML='<h1 class="sr-only">КалорИИ</h1><p class="sub">Дневник питания с ИИ-тренером</p>';return openProfile()}
- $('#app').innerHTML={today:vToday,goal:vGoal,coach:vCoach,stats:vStats,set:vSet}[V]();if(V=='coach')scrollTo(0,document.body.scrollHeight)}
+ $('#app').innerHTML={today:vToday,goal:ProgressUI.view,coach:vCoach,stats:vStats,set:vSet}[V]();ProgressUI.afterRender();if(V=='coach')scrollTo(0,document.body.scrollHeight)}
 function vToday(){const n=norm(S.profile),t=tot(cur()),left=n.k-t.k,C=2*Math.PI*54,pc=Math.min(1,t.k/n.k),w=S.water[cur()]||0;
  const h=new Date().getHours(),hi=h<5?'Доброй ночи':h<12?'Доброе утро':h<18?'Добрый день':'Добрый вечер';
  const bar=(l,v,m,c)=>`<div class="mb"><div class="ml"><span>${l}</span><b>${R(v)} / ${m} г</b></div><i><u style="width:${Math.min(100,v/m*100)}%;background:var(--${c})"></u></i></div>`;
@@ -359,6 +362,7 @@ function vToday(){const n=norm(S.profile),t=tot(cur()),left=n.k-t.k,C=2*Math.PI*
  ${goalMini()}
  <section class="card"><div class="mh"><h3>Вода</h3><span>${w} / 2000 мл</span></div><div class="mb"><i><u style="width:${Math.min(100,w/20)}%;background:var(--p)"></u></i></div><div class="g2" style="margin-top:12px"><button class="sm" onclick="water(-250)">−250 мл</button><button class="sm" onclick="water(250)">+250 мл</button></div></section>
  ${MEALS.map(([k,nm])=>{const L=items(cur()).filter(i=>i.m==k);return `<section class="card"><div class="mh"><h3>${nm}</h3><span>${L.reduce((a,i)=>a+i.k,0)} ккал</span><button class="plus" aria-label="Добавить: ${nm}" onclick="openAdd('${k}')">+</button></div>${L.map(i=>`<div class="it"><div><b>${esc(i.n)}</b><small>${i.g} г · Б ${i.p} · Ж ${i.f} · У ${i.c}</small></div><span>${i.k}</span><button class="x" aria-label="Удалить" onclick="del('${i.id}')">×</button></div>`).join('')||'<p class="em">Нажмите «+» или сфотографируйте еду</p>'}</section>`}).join('')}
+ ${ProgressUI.diaryCompletion()}
  `}
 function water(d){S.water[cur()]=Math.max(0,(S.water[cur()]||0)+d);save();render()}
 function del(id){S.log[cur()]=items(cur()).filter(i=>i.id!=id);save();render()}
@@ -755,7 +759,7 @@ async function ask(t){if(VOICE){if(!t&&VOICE.id==='ci')return voiceSend('ci');re
  S.chat.push({role:'assistant',content:out});save();ask.b=0;toBot(1)}
 /* ---- прогресс ---- */
 function vStats(){const n=norm(S.profile),D=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const k=d.toLocaleDateString('sv');return{l:d.toLocaleDateString('ru',{weekday:'short'}),k:tot(k).k}}),act=D.filter(x=>x.k),avg=act.length?R(act.reduce((a,x)=>a+x.k,0)/act.length):0,W=S.weights,ch=W.length>1?(W.at(-1).w-W[0].w).toFixed(1):'0.0';
- return `<h1>Прогресс</h1><p class="sub">Последние 7 дней</p><section class="card"><div class="mh"><h3>Калории по дням</h3><span>среднее ${avg} ккал</span></div><div class="wk">${D.map(x=>`<div><u class="${x.k>n.k?'o':''}" style="height:${Math.min(100,x.k/n.k*85)}%"></u><small>${x.l}</small></div>`).join('')}</div><p class="em">Норма: ${n.k} ккал. Оранжевым отмечены дни выше нормы.</p></section>
+ return `<button class="sm" onclick="go('goal')">‹ Прогресс</button><h1>Статистика дневника</h1><p class="sub">Последние 7 дней</p><section class="card"><div class="mh"><h3>Калории по дням</h3><span>среднее ${avg} ккал</span></div><div class="wk">${D.map(x=>`<div><u class="${x.k>n.k?'o':''}" style="height:${Math.min(100,x.k/n.k*85)}%"></u><small>${x.l}</small></div>`).join('')}</div><p class="em">Норма: ${n.k} ккал. Оранжевым отмечены дни выше нормы.</p></section>
  <section class="card"><div class="mh"><h3>Вес</h3><span>${W.at(-1).w} кг · ${ch>0?'+':''}${ch} кг с начала</span></div><div class="g2"><input id="wi" type="number" step="0.1" inputmode="decimal" placeholder="Сегодняшний вес, кг" aria-label="Вес"><button class="pri" style="margin:4px 0 0" onclick="addW()">Записать</button></div>${W.slice(-5).reverse().map(x=>`<div class="it"><div>${new Date(x.d+'T12:00:00').toLocaleDateString('ru',{day:'numeric',month:'long'})}</div><b>${x.w} кг</b></div>`).join('')}</section>${bfCard()}`}
 function bfCard(){const s=series('bf'),l=s.at(-1),pv=s.length>1?s.at(-2):null,dl=pv?Math.round((l.v-pv.v)*10)/10:null;
  return `<section class="card"><div class="mh"><h3>Процент жира</h3><span>${l?f1(l.v)+' %'+(dl!=null?' · '+(dl>0?'+':'')+f1(dl)+' п.п.':''):'нет замеров'}</span></div><div class="g2"><input id="bfi" type="number" step="0.1" inputmode="decimal" placeholder="Процент жира, %" aria-label="Процент жира"><button class="pri" style="margin:4px 0 0" onclick="addBf()">Записать</button></div>${s.slice(-5).reverse().map(x=>`<div class="it"><div>${fd(x.d)}</div><b>${f1(x.v)} %</b><button class="x" aria-label="Удалить замер" onclick="delBf('${x.d}')">×</button></div>`).join('')}<p class="em">Вносите значение с прибора (умные весы, калипер, DEXA) в одинаковых условиях: утром, натощак.</p></section>`}
@@ -820,7 +824,7 @@ function goalErr(type,s0,t0){const p=S.profile,ml=Math.ceil(18.5*(p.h/100)**2),m
 function applyGoalEdit(s0,t0){const g=S.goal,m=g.m,e=goalErr(g.type,s0,t0);if(e)return e;g.start=s0;g.target=t0;if(m=='weight'){const x=S.weights.find(y=>y.d==g.startDate);if(x)x.w=s0}else{const x=S.meas.find(y=>y.d==g.startDate&&y[m]!=null);if(x)x[m]=s0}return null}
 function openGoalEdit(){const g=S.goal,u=GT[g.type].u;sheet(`<h2>Старт и цель</h2><p class="sub">Исправьте стартовое значение, если оно было неверным. Процент и график пересчитаются.</p><div class="g2"><label>Старт, ${u}<input id="g_s" type="number" inputmode="decimal" step="0.1" value="${g.start}"></label><label>Цель, ${u}<input id="g_t" type="number" inputmode="decimal" step="0.1" value="${g.target}"></label></div><button class="pri" onclick="saveGoalEdit()">Сохранить</button>`)}
 function saveGoalEdit(){const e=applyGoalEdit(parseFloat($('#g_s').value),parseFloat($('#g_t').value));if(e)return toast(e);save();closeSheet();render();anim();toast('Цель обновлена')}
-function goalCtx(){return goalCtx0()+wkCtx()+bfCtx()}
+function goalCtx(){return goalCtx0()+(typeof ProgressUI==='undefined'?wkCtx():'')+bfCtx()}
 function wkCtx(){const L=weekWk();return L.length?` Тренировки на этой неделе: ${L.length} из ${S.wkGoal||3} (${L.map(x=>wl(x)+' '+x.m+' мин, '+x.d).join('; ')}).`:` Тренировки на этой неделе: 0 из ${S.wkGoal||3}.`}
 function setMode(m){S.coachMode=m;save();render()}
 function resetGoal(){if(confirm('Сбросить текущую цель? Замеры сохранятся.')){S.goal=null;save();render()}}

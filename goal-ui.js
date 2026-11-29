@@ -25,6 +25,7 @@ function goalPlanCard(plan){
 }
 function goalPrev(type){const start=parseFloat($('#g_s').value),target=parseFloat($('#g_t').value),out=$('#gp');if(!out)return;out.textContent=start>0&&target>0&&start!==target?'Изменение цели: '+f1(Math.abs(target-start))+' '+GT[type].u:''}
 function goalCtx0(){
+ if(typeof ProgressUI!=='undefined')return ProgressUI.context();
  const g=S.goal;if(!g)return ` Режим тренера: ${S.coachMode}.`;
  const st=gStats(),plan=st.plan,food=plan.nutrition,training=plan.training,step=coachStep(st);
  const scenario=step.kind==='workout'?` Мотивационный расчёт на сегодня: одна плановая тренировка ${step.minutes} мин изменила бы выполнение плана с ${f1(step.before)}% до ${f1(step.after)}%, если остальные записи не изменятся. Это не прогноз изменений тела; запись допустима только после выполненного занятия.`:'';
