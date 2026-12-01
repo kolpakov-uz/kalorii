@@ -263,9 +263,9 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <input type="file" id="diary-file" accept="application/json,.json" hidden onchange="previewDiary(this.files[0])">
 <script src="goal-progress.js?v=motivation1"></script>
 <script src="goal-ui.js?v=progress2"></script>
-<script src="progress-data.js?v=calendar1"></script>
-<script src="progress-ui.js?v=design2"></script>
-<link rel="stylesheet" href="progress.css?v=design2">
+<script src="progress-data.js?v=auto-days1"></script>
+<script src="progress-ui.js?v=auto-days1"></script>
+<link rel="stylesheet" href="progress.css?v=auto-days1">
 <script src="food-request.js?v=retry3"></script>
 <script src="food-tasks.js?v=tasks1"></script>
 <script src="chat-text.js?v=native3"></script>
@@ -291,7 +291,7 @@ try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catc
 let lastSync='',syncT,PUSH=false,DAY=null;
 const cur=()=>DAY||today();
 S.foods=S.foods||[];S.weights=S.weights||[];S.hist=S.hist||{};S.meas=S.meas||[];S.coachMode=S.coachMode||'strict';S.wk=S.wk||[];S.wkGoal=Number.isInteger(S.wkGoal)&&S.wkGoal>=0&&S.wkGoal<=7?S.wkGoal:3;S.wkPlanMinutes=Number.isInteger(S.wkPlanMinutes)&&S.wkPlanMinutes>=15&&S.wkPlanMinutes<=180&&S.wkPlanMinutes%15===0?S.wkPlanMinutes:45;S.dc=S.dc||{};
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){return false}schedSync();return true};
+const save=()=>{try{if(S.profile)ProgressData.captureTargets(S,{today:today(),norm:norm(S.profile)});localStorage.setItem(KEY,JSON.stringify(S))}catch(e){return false}schedSync();return true};
 DishCatalog.init(S);
 Nutrition.merge(S,NutritionSeed);
 for(const dish of S.foods)if(!dish.hidden&&!Nutrition.store(S).rows.some(row=>row.key===Nutrition.key(dish.n)))Nutrition.remember(S,dish,'',dish.custom?'manual':'estimate');
@@ -346,7 +346,7 @@ window.addEventListener('resize',fixVV);
 document.addEventListener('focusin',fixVV);
 document.addEventListener('focusout',()=>requestAnimationFrame(fixVV));
 function closeSheet(skip){if(MyDishes.back(skip))return;voiceCancel();kbClose();const o=document.querySelector('#sheet .ov'),food=o?.classList.contains('food-dialog'),t=++CS;if(o?.contains(document.activeElement))document.activeElement.blur();if(o&&!skip)o.classList.add('out');setTimeout(()=>{if(t==CS){$('#sheet').innerHTML='';unlockBody();telegramBackState();if(food&&V!=='coach'&&typeof render==='function')render()}},o?220:0)}
-function render(){voiceCancel();telegramBackState();NutritionUI.start();document.body.classList.toggle('progress-view',V==='goal'&&PrivateAccess.allowed&&!!S.profile);
+function render(){voiceCancel();telegramBackState();NutritionUI.start();if(PrivateAccess.allowed&&S.profile&&ProgressData.captureTargets(S,{today:today(),norm:norm(S.profile)}))save();document.body.classList.toggle('progress-view',V==='goal'&&PrivateAccess.allowed&&!!S.profile);
  $('#browser-link').hidden=!KaloriiTelegram.active||!PrivateAccess.allowed;
  $('#tabs').parentElement.hidden=!PrivateAccess.allowed;
  if(!PrivateAccess.allowed){$('#sheet').innerHTML='';unlockBody();telegramBackState();$('#app').innerHTML=PrivateAccess.markup(!!S.profile||Object.keys(S.log).length>0);return}
@@ -362,7 +362,6 @@ function vToday(){const n=norm(S.profile),t=tot(cur()),left=n.k-t.k,C=2*Math.PI*
  ${goalMini()}
  <section class="card"><div class="mh"><h3>Вода</h3><span>${w} / 2000 мл</span></div><div class="mb"><i><u style="width:${Math.min(100,w/20)}%;background:var(--p)"></u></i></div><div class="g2" style="margin-top:12px"><button class="sm" onclick="water(-250)">−250 мл</button><button class="sm" onclick="water(250)">+250 мл</button></div></section>
  ${MEALS.map(([k,nm])=>{const L=items(cur()).filter(i=>i.m==k);return `<section class="card"><div class="mh"><h3>${nm}</h3><span>${L.reduce((a,i)=>a+i.k,0)} ккал</span><button class="plus" aria-label="Добавить: ${nm}" onclick="openAdd('${k}')">+</button></div>${L.map(i=>`<div class="it"><div><b>${esc(i.n)}</b><small>${i.g} г · Б ${i.p} · Ж ${i.f} · У ${i.c}</small></div><span>${i.k}</span><button class="x" aria-label="Удалить" onclick="del('${i.id}')">×</button></div>`).join('')||'<p class="em">Нажмите «+» или сфотографируйте еду</p>'}</section>`}).join('')}
- ${ProgressUI.diaryCompletion()}
  `}
 function water(d){S.water[cur()]=Math.max(0,(S.water[cur()]||0)+d);save();render()}
 function del(id){S.log[cur()]=items(cur()).filter(i=>i.id!=id);save();render()}
@@ -807,7 +806,7 @@ async function syncPush(){if(!PrivateAccess.allowed||KaloriiTelegram.active||!ha
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
   await callAPI({mode:'sync',sub:sub.toJSON(),tz,cfg});PUSH=true;lastSync=str}catch(e){}}
 async function notify(t,m,tag){if(KaloriiTelegram.active){toast(m,{title:t,type:'info'});return}try{if('Notification' in window&&Notification.permission=='granted'){const r=SW||(navigator.serviceWorker&&await navigator.serviceWorker.getRegistration());if(r)r.showNotification(t,{body:m,icon:'icon-192.png?v=brand1',badge:'badge-96.png',tag:tag||'kalorii'});else new Notification(t,{body:m,icon:'icon-192.png?v=brand1'})}}catch(e){}}
-setInterval(()=>{if(!PrivateAccess.allowed)return;const hm=new Date().toTimeString().slice(0,5),d=today(),mn=x=>+x.slice(0,2)*60+ +x.slice(3,5);REM.forEach(([k,n,t,m])=>{if(S.rem.on[k]&&hm==(S.rem.t[k]||t)&&S.rem.fired[k]!=d){S.rem.fired[k]=d;save();notify(n,m,k)}});
+setInterval(()=>{if(!PrivateAccess.allowed)return;ProgressUI.checkDate();const hm=new Date().toTimeString().slice(0,5),d=today(),mn=x=>+x.slice(0,2)*60+ +x.slice(3,5);REM.forEach(([k,n,t,m])=>{if(S.rem.on[k]&&hm==(S.rem.t[k]||t)&&S.rem.fired[k]!=d){S.rem.fired[k]=d;save();notify(n,m,k)}});
  const w=S.rem.wc||{from:'09:00',to:'21:00',ev:2};if(S.rem.on.w&&hm>=w.from&&hm<=w.to&&(mn(hm)-mn(w.from))%(w.ev*60)==0&&S.rem.fired.w!=d+hm){S.rem.fired.w=d+hm;save();notify('Вода','Выпейте стакан воды','w')}},20000);
 const GT={abs:{t:'Рельефный пресс',m:'waist',u:'см',d:'Талия и оценка жира'},lose:{t:'Похудеть',m:'weight',u:'кг',d:'Вес, среднее за 7 дней'},arm:{t:'Размер бицепса',m:'arm',u:'см',d:'Обхват руки'},fat:{t:'Процент жира',m:'bf',u:'%',d:'Замеры прибором'}},MN={waist:'Талия',weight:'Вес',arm:'Бицепс',bf:'Жир'};
 const dd=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5),f1=v=>String(Math.round(v*10)/10).replace('.',',');
@@ -973,5 +972,7 @@ document.addEventListener('pointerup',()=>clearTimeout(LT));document.addEventLis
 document.addEventListener('touchmove',e=>{if(CK&&e.target.closest('#vk')&&!e.target.closest('.eg'))e.preventDefault()},{passive:false});
 if(window.visualViewport){const kbFix=()=>{if(CK)return;const v=visualViewport;document.documentElement.style.setProperty('--kb',Math.max(0,innerHeight-v.height-v.offsetTop)+'px');document.body.classList.toggle('kbd',innerHeight-v.height>120);if(V=='coach'&&innerHeight-v.height>120)setTimeout(()=>toBot(),60)};visualViewport.addEventListener('resize',kbFix);visualViewport.addEventListener('scroll',kbFix)}
 KaloriiTelegram.init(()=>{if(!S.profile)return;if(document.querySelector('#sheet .ov'))closeSheet();else go('today')});
+window.addEventListener('focus',()=>ProgressUI.checkDate());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ProgressUI.checkDate()});
 render();PrivateAccess.check();
 </script></body></html>

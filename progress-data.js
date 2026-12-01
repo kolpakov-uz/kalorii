@@ -7,13 +7,14 @@ const ProgressData=(()=>{
  function dayCount(n){const value=Math.abs(n),lastTwo=value%100,last=value%10;return n+' '+(lastTwo>=11&&lastTwo<=14?'дней':last===1?'день':last>=2&&last<=4?'дня':'дней')}
  function target(value){return value&&finite(value.k)&&value.k>0&&finite(value.p)&&value.p>=0?{k:value.k,p:value.p}:null}
  function nutritionDay(state,day,{today,norm}){
-  const rows=Array.isArray(state.log?.[day])?state.log[day]:[],record=state.foodDays?.[day],savedTarget=target(record),plan=savedTarget||target(norm);
+  const rows=Array.isArray(state.log?.[day])?state.log[day]:[],record=state.foodDays?.[day],savedTarget=target(record),plan=day===today?(target(norm)||savedTarget):(savedTarget||target(norm));
   const usable=rows.every(row=>finite(row.k)&&row.k>=0&&finite(row.p)&&row.p>=0);
   const totals=rows.reduce((sum,row)=>({k:sum.k+(finite(row.k)?row.k:0),p:sum.p+(finite(row.p)?row.p:0)}),{k:0,p:0});
   totals.k=round(totals.k);totals.p=round(totals.p);
-  const result={day,count:rows.length,k:round(totals.k),p:round(totals.p),target:plan,savedTarget:!!savedTarget,complete:record?.complete===true,reasons:[]};
+  const result={day,count:rows.length,k:round(totals.k),p:round(totals.p),target:plan,savedTarget:!!savedTarget,complete:validDate(day)&&day<today,reasons:[]};
   if(!validDate(day)||day>today)return {...result,status:'future'};
-  if(!rows.length||!usable||!plan||!result.complete)return {...result,status:day===today&&!result.complete?'pending':'unknown'};
+  if(day===today)return {...result,status:'pending'};
+  if(!rows.length||!usable||!plan)return {...result,status:'unknown'};
   const minK=plan.k*.9,maxK=plan.k*1.1,minP=plan.p*.9;
   if(totals.k<minK-1e-7)result.reasons.push({code:'calories_low',delta:round(minK-totals.k)});
   if(totals.k>maxK+1e-7)result.reasons.push({code:'calories_high',delta:round(totals.k-maxK)});
@@ -25,12 +26,16 @@ const ProgressData=(()=>{
   for(const day of days)counts[day.status]++;
   return {start,end:shift(start,6),days,counts};
  }
- function confirmDay(state,day,{today,norm},complete=true){
-  if(!validDate(day)||day>today)return false;
-  const rows=state.log?.[day];if(complete&&(!Array.isArray(rows)||!rows.length||rows.some(row=>!finite(row.k)||row.k<0||!finite(row.p)||row.p<0)))return false;
-  const plan=target(state.foodDays?.[day])||target(norm);if(!plan)return false;
-  if(!state.foodDays||typeof state.foodDays!=='object'||Array.isArray(state.foodDays))state.foodDays={};
-  state.foodDays[day]={complete:!!complete,...plan};return true;
+ function captureTargets(state,{today,norm}){
+  const fallback=target(norm);if(!validDate(today)||!fallback)return false;let changed=false;
+  for(const [day,rows] of Object.entries(state.log||{})){
+   if(!validDate(day)||day>today||!Array.isArray(rows)||!rows.length)continue;
+   const saved=state.foodDays?.[day],plan=day===today?fallback:(target(saved)||fallback),complete=day<today;
+   if(target(saved)&&saved.complete===complete&&saved.k===plan.k&&saved.p===plan.p)continue;
+   if(!state.foodDays||typeof state.foodDays!=='object'||Array.isArray(state.foodDays))state.foodDays={};
+   state.foodDays[day]={complete,...plan};changed=true;
+  }
+  return changed;
  }
  function workoutParts(row){
   const types=[...new Set((Array.isArray(row.t)?row.t:[row.t]).filter(value=>['str','abs','cardio'].includes(value)))],strength=types.some(value=>value!=='cardio'),cardio=types.includes('cardio');
@@ -46,5 +51,5 @@ const ProgressData=(()=>{
   const targetDays=Number.isInteger(state.wkGoal)&&state.wkGoal>=0&&state.wkGoal<=7?state.wkGoal:3,targetCardio=Number.isInteger(state.wkCardioGoal)&&state.wkCardioGoal>=0&&state.wkCardioGoal<=1260&&state.wkCardioGoal%15===0?state.wkCardioGoal:90;
   return {start,end,rows:rows.sort((a,b)=>b.d.localeCompare(a.d)),count:rows.length,strengthDays:new Set(rows.filter(row=>row.parts.strength).map(row=>row.d)).size,cardioMinutes:round(rows.reduce((sum,row)=>sum+row.parts.cardioMinutes,0)),unknownMixed:rows.filter(row=>row.parts.unknown).length,targetDays,targetCardio};
  }
- return {validDate,shift,weekStart,dayCount,nutritionDay,nutritionWeek,confirmDay,workoutParts,trainingWeek};
+ return {validDate,shift,weekStart,dayCount,nutritionDay,nutritionWeek,captureTargets,workoutParts,trainingWeek};
 })();

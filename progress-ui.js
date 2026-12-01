@@ -1,20 +1,21 @@
 const ProgressUI=(()=>{
- const state={open:false,week:null,selected:null},labelAnimations=new WeakMap();
+ const state={open:false,week:null,selected:null,day:null},labelAnimations=new WeakMap();
  const arg=value=>esc(JSON.stringify(String(value)));
- const foodRules='Успешный день: калории в пределах ±10% от плана, белок — от 90% цели. Недобор калорий тоже считается отклонением. Итог появляется после отметки «День заполнен». Пустые, неполные и будущие дни не считаются неуспешными. Вода учитывается отдельно. Норма сохраняется при первом завершении дневника этого дня.';
- const names={good:'Успешно',off:'Неуспешно',unknown:'Без данных',pending:'День ещё идёт',future:'День ещё не наступил'},marks={good:'✓',off:'!',unknown:'—',pending:'…',future:'·'};
+ const foodRules='Успешный день: калории в пределах ±10% от плана, белок — от 90% цели. Недобор калорий тоже считается отклонением. Итог прошедшего дня с записями появляется автоматически на следующий день. Сегодняшний и будущие дни не получают итоговую оценку, дни без записей остаются без данных. Вода учитывается отдельно. План текущего дня обновляется вместе с настройками. Норма прошедшего дня сохраняется.';
+ const names={good:'Успешно',off:'Неуспешно',unknown:'Без данных',pending:'Сегодня',future:'День ещё не наступил'},marks={good:'✓',off:'!',unknown:'—',pending:'…',future:'·'};
  const cap=s=>s.replace(/^./,letter=>letter.toUpperCase()),date=d=>new Date(d+'T12:00:00');
  const stamp=d=>date(d).toLocaleDateString('ru',{day:'numeric',month:'long',...(d.slice(0,4)!==today().slice(0,4)?{year:'numeric'}:{})});
  function range(start){const end=ProgressData.shift(start,6),a=date(start),b=date(end);return a.getMonth()===b.getMonth()?a.getDate()+'–'+b.toLocaleDateString('ru',{day:'numeric',month:'long'}):stamp(start)+' — '+stamp(end)}
- function weeks(){const current=ProgressData.weekStart(today());if(!state.week||state.week>current)state.week=current;return ProgressData.nutritionWeek(S,{today:today(),start:state.week,norm:norm(S.profile)})}
+ function alignDay(){if(!state.day||state.day===today())return;if(!state.week||state.week===ProgressData.weekStart(state.day))state.week=ProgressData.weekStart(today());if(state.selected===state.day)state.selected=today()}
+ function weeks(){alignDay();const current=ProgressData.weekStart(today());if(!state.week||state.week>current)state.week=current;return ProgressData.nutritionWeek(S,{today:today(),start:state.week,norm:norm(S.profile)})}
  function training(){return ProgressData.trainingWeek(S,{today:today()})}
  function selectedDay(week){if(!week.days.some(day=>day.day===state.selected))state.selected=today()>=week.start&&today()<=week.end?today():week.end;return week.days.find(day=>day.day===state.selected)}
  function bar(value,target,label){const pc=target>0?Math.max(0,Math.min(100,value/target*100)):0;return `<div class="trk" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${R(pc)}" style="--w:${pc}%"><div class="fb"></div></div>`}
  function counts(week){return `<div class="progress-counts">${[['good','Успешно'],['off','Неуспешно'],['unknown','Без данных']].map(([key,name])=>`<div><b data-food-count="${key}">${ProgressData.dayCount(week.counts[key])}</b><span class="${key}">${name}</span></div>`).join('')}</div>`}
  function reason(day){
   if(day.status==='good')return 'Калории в диапазоне, белка достаточно.';
-  if(day.status==='pending')return day.count?'Завершите дневник, когда внесёте всю еду за день.':'День ещё идёт. Запишите питание, чтобы затем подвести итог.';
-  if(day.status==='unknown')return day.count?'Полнота дневника не подтверждена. Этот день пока без оценки.':'Нет записей питания. Этот день не оценивается.';
+  if(day.status==='pending')return 'Итог питания за этот день появится завтра.';
+  if(day.status==='unknown')return day.count?'Не удалось оценить записи. Проверьте данные в дневнике.':'Нет записей питания. Этот день не оценивается.';
   if(day.status==='future')return 'Этот день ещё не наступил.';
   return day.reasons.map(item=>item.code==='calories_high'?'На '+f1(item.delta)+' ккал выше верхней границы.':item.code==='calories_low'?'На '+f1(item.delta)+' ккал ниже нижней границы.':'До минимального количества белка не хватает '+f1(item.delta)+' г.').join(' ');
  }
@@ -26,12 +27,12 @@ const ProgressUI=(()=>{
    description=calorie?(protein?'Белка не хватает на '+f1(protein.delta)+' г. Причины статуса — калории и белок.':'Белка достаточно. Причина статуса — калории.'):'Калории в диапазоне. Причина статуса — белок.';
   }
   const metrics=day.count&&plan?`<div class="progress-kpis"><div class="progress-kpi"><b>${f1(day.k)} <small>ккал</small></b><span>План: ${f1(plan.k*.9)}–${f1(plan.k*1.1)}</span></div><div class="progress-kpi"><b>${f1(day.p)} <small>г белка</small></b><span>Минимум: ${f1(plan.p*.9)} г</span></div></div>`:'';
-  const actions=day.status==='future'?'':`<div class="progress-day-actions"><button onclick="ProgressUI.openDiary('${day.day}')">Открыть дневник</button>${day.count||day.complete?`<button class="confirm" onclick="ProgressUI.completeDay('${day.day}',${!day.complete})">${day.complete?'День ещё не заполнен':'День заполнен'}</button>`:''}</div>`;
+  const actions=day.status==='future'?'':`<div class="progress-day-actions"><button onclick="ProgressUI.openDiary('${day.day}')">Открыть дневник</button></div>`;
   return `<div class="progress-day-heading"><div class="progress-row"><h3>${cap(date(day.day).toLocaleDateString('ru',{weekday:'long'}))}</h3><span class="progress-muted">${stamp(day.day)}</span></div><div><span class="progress-pill ${day.status}">${names[day.status]}</span></div></div>${metrics}<div class="progress-note ${day.status}"><strong>${title}</strong><p>${description}</p></div>${actions}`;
  }
  function foodCard(){
-  const week=weeks(),selected=selectedDay(week),current=week.days.find(day=>day.day===today()),note=current?(current.complete&&current.count?'Сегодняшний дневник завершён':'Сегодня: день ещё не завершён'):'Итоги выбранной недели';
-  return `<section class="card progress-food" aria-label="Итоги питания за неделю"><div class="progress-row"><h3>Питание на неделе</h3><button class="progress-period" title="Выбрать неделю и посмотреть правила" onclick="ProgressUI.openWeeks()" aria-label="Выбрать неделю питания" aria-haspopup="dialog">${range(week.start)}</button></div>${counts(week)}<p class="progress-muted">${note}</p>
+  const week=weeks(),selected=selectedDay(week);
+  return `<section class="card progress-food" aria-label="Итоги питания за неделю"><div class="progress-row"><h3>Питание на неделе</h3><button class="progress-period" title="Выбрать неделю и посмотреть правила" onclick="ProgressUI.openWeeks()" aria-label="Выбрать неделю питания" aria-haspopup="dialog">${range(week.start)}</button></div>${counts(week)}
    <button class="progress-toggle" onclick="ProgressUI.toggleFood(this)" aria-label="${state.open?'Свернуть подробности':'Дни и причины'}" aria-expanded="${state.open}" aria-controls="progress-food-panel"><span class="progress-toggle-label"><span data-current-label>${state.open?'Свернуть подробности':'Дни и причины'}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
    <div id="progress-food-panel" class="progress-collapse" data-open="${state.open}" aria-hidden="${!state.open}"><div class="progress-collapse-clip" ${state.open?'':'inert'}><div class="progress-collapse-content">
 
@@ -69,19 +70,21 @@ const ProgressUI=(()=>{
  function selectDay(day){const week=weeks(),selected=week.days.find(value=>value.day===day);if(!selected||selected.status==='future')return;state.selected=day;document.querySelectorAll('[data-progress-date]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.progressDate===day)));const target=document.querySelector('.progress-selected-day');if(target)target.innerHTML=dayMarkup(selected)}
  function shiftWeek(amount){if(![-1,1].includes(amount))return;const next=ProgressData.shift(weeks().start,amount*7);if(!ProgressData.validDate(next)||next>ProgressData.weekStart(today()))return;state.week=next;state.selected=null;render()}
  function openWeeks(){const week=weeks();sheet(`<div class="progress-picker"><div class="progress-row"><h2>Неделя питания</h2><button class="progress-close" onclick="closeSheet()" aria-label="Закрыть выбор недели">×</button></div><div class="progress-week-nav"><button onclick="ProgressUI.shiftWeek(-1);ProgressUI.openWeeks()" aria-label="Предыдущая неделя">‹</button><span aria-live="polite">${range(week.start)}</span><button onclick="ProgressUI.shiftWeek(1);ProgressUI.openWeeks()" aria-label="Следующая неделя" ${week.start>=ProgressData.weekStart(today())?'disabled':''}>›</button></div><details class="progress-rules"><summary>Как определяется результат дня</summary><p>${foodRules}</p></details><button class="pri" onclick="closeSheet()">Готово</button></div>`);const panel=document.querySelector('#sheet .sh');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Неделя питания')}
- function completeDay(day,complete){
-  const before=S.foodDays?.[day];if(!ProgressData.confirmDay(S,day,{today:today(),norm:norm(S.profile)},complete))return toast('Сначала заполните питание за этот день.');
-  if(!save()){if(before)S.foodDays[day]=before;else delete S.foodDays[day];return toast('Не удалось сохранить отметку. Освободите место на устройстве.')}
-  render();toast(complete?'Дневник дня завершён. Итог пересчитан.':'День снова отмечен как незавершённый.');
- }
+
  function openDiary(day){if(!ProgressData.validDate(day)||day>today())return;DAY=day===today()?null:day;go('today')}
- function diaryCompletion(){const day=ProgressData.nutritionDay(S,cur(),{today:today(),norm:norm(S.profile)});return `<section class="card progress-day-completion"><div><b>Дневник дня</b><p class="em">${day.complete&&day.count?'День завершён · '+names[day.status]:'Когда внесёте всю еду, подтвердите заполнение для итогов недели.'}</p></div><button onclick="ProgressUI.completeDay('${cur()}',${!day.complete})" ${!day.count&&!day.complete?'disabled':''}>${day.complete?'День ещё не заполнен':'День заполнен'}</button></section>`}
+
  function openDetails(){const goal=S.goal,st=goal&&gStats();sheet(`<h2>История и настройки</h2>${st?`<h3>${MN[goal.m]}: история замеров</h3>${chartSvg(st,goal)}<button class="pri" onclick="closeSheet();openMeas()">Записать замер</button><button class="ghost" onclick="closeSheet();openGoalEdit()">Изменить старт и цель</button><button class="ghost" onclick="closeSheet();resetGoal()">Выбрать другую цель</button>`:''}<button class="ghost" onclick="closeSheet();go('stats')">Статистика дневника и другие замеры</button><p class="em">Достижение цели считается по замерам. Для веса используем среднее доступных замеров за 7 дней. Питание и тренировки показаны отдельно.</p>`)}
  function context(){
   const food=weeks(),work=training(),g=S.goal,m=g&&GoalProgress.measure(S,g,today());
-  return ` Цель: ${g?MN[g.m]+' '+g.target+' '+GT[g.type].u:'не выбрана'}. ${m?'По замерам '+f1(m.value)+' '+GT[g.type].u+', '+f1(m.percent)+'% пути; последний замер '+(m.latestDate||'не внесён')+'. ':''}Питание за ${food.start}–${food.end}: успешных дней ${food.counts.good}, неуспешных ${food.counts.off}, без данных ${food.counts.unknown}; незавершённых ${food.counts.pending}. Успех: калории ±10% и белок от 90% сохранённого плана, только для подтверждённых полных дней. Тренировки: силовых дней ${work.strengthDays} из ${work.targetDays}, кардио ${work.cardioMinutes} из ${work.targetCardio} мин; отдельных записей ${work.count}, смешанных без времени кардио ${work.unknownMixed}. Записанные занятия: ${work.rows.map(row=>row.d+' '+workoutName(row)+' '+row.m+' мин'+(row.parts.cardioMinutes?' (кардио '+row.parts.cardioMinutes+' мин)':'')).join('; ')||'нет'}. Общего процента питания и тренировок нет. Не прибавляй тренировки к проценту тела, не трактуй отсутствие данных как нарушение, не выдумывай причины изменения замеров или точный срок достижения цели. Режим тренера: ${S.coachMode}.`;
+  return ` Цель: ${g?MN[g.m]+' '+g.target+' '+GT[g.type].u:'не выбрана'}. ${m?'По замерам '+f1(m.value)+' '+GT[g.type].u+', '+f1(m.percent)+'% пути; последний замер '+(m.latestDate||'не внесён')+'. ':''}Питание за ${food.start}–${food.end}: успешных дней ${food.counts.good}, неуспешных ${food.counts.off}, без данных ${food.counts.unknown}. Сегодняшний день ещё не оценивается. Успех: калории ±10% и белок от 90% сохранённого плана, для прошедших календарных дней с записями; подтверждение от пользователя не требуется. Тренировки: силовых дней ${work.strengthDays} из ${work.targetDays}, кардио ${work.cardioMinutes} из ${work.targetCardio} мин; отдельных записей ${work.count}, смешанных без времени кардио ${work.unknownMixed}. Записанные занятия: ${work.rows.map(row=>row.d+' '+workoutName(row)+' '+row.m+' мин'+(row.parts.cardioMinutes?' (кардио '+row.parts.cardioMinutes+' мин)':'')).join('; ')||'нет'}. Общего процента питания и тренировок нет. Не прибавляй тренировки к проценту тела, не трактуй отсутствие данных как нарушение, не выдумывай причины изменения замеров или точный срок достижения цели. Режим тренера: ${S.coachMode}.`;
  }
- function afterRender(){const panel=document.getElementById('progress-food-panel');if(panel)panel.firstElementChild.inert=panel.dataset.open!=='true'}
+ function afterRender(){alignDay();state.day=today();const panel=document.getElementById('progress-food-panel');if(panel)panel.firstElementChild.inert=panel.dataset.open!=='true'}
+ function checkDate(){
+  if(!PrivateAccess.allowed||!S.profile||document.hidden||!state.day||state.day===today())return false;
+  if(document.querySelector('#sheet .ov')||V==='coach'||typeof VOICE!=='undefined'&&VOICE||document.activeElement?.matches('input,textarea,[contenteditable="true"]'))return false;
+  if(!state.week||state.week===ProgressData.weekStart(state.day))state.week=ProgressData.weekStart(today());
+  if(state.selected===state.day)state.selected=today();render();return true;
+ }
  let workoutDraft=null,planDraft=null;
  function mixedWorkout(){return workoutDraft.t.includes('cardio')&&workoutDraft.t.some(type=>type!=='cardio')}
  function workoutChoices(){return [...new Set([...WMINUTES,...(workoutDraft.original?[workoutDraft.original.m]:[])])].sort((a,b)=>a-b)}
@@ -125,5 +128,5 @@ const ProgressUI=(()=>{
  function planStep(key,amount){if(!planDraft)return;if(key==='days'&&[-1,1].includes(amount))planDraft.days=Math.max(0,Math.min(7,planDraft.days+amount));if(key==='cardio'&&[-15,15].includes(amount))planDraft.cardio=Math.max(0,Math.min(1260,planDraft.cardio+amount));document.getElementById('progress-plan-days').textContent=planDraft.days;document.getElementById('progress-plan-cardio').textContent=planDraft.cardio}
  function planMinutes(minutes){if(!planDraft||!WMINUTES.includes(minutes))return;planDraft.minutes=minutes;document.querySelectorAll('[data-plan-minutes]').forEach(button=>{const on=Number(button.dataset.planMinutes)===minutes;button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on))})}
  function savePlan(){if(!planDraft)return;const old={wkGoal:S.wkGoal,wkCardioGoal:S.wkCardioGoal,wkPlanMinutes:S.wkPlanMinutes};S.wkGoal=planDraft.days;S.wkCardioGoal=planDraft.cardio;S.wkPlanMinutes=planDraft.minutes;if(!save()){Object.assign(S,old);return toast('Не удалось сохранить план.')}closeSheet();render();toast('План тренировок сохранён.')}
- return {view,toggleFood,selectDay,shiftWeek,openWeeks,completeDay,openDiary,diaryCompletion,openDetails,context,afterRender,openWorkout,workoutType,workoutMinutes,workoutCardio,workoutSetDay,workoutDay,saveWorkout,deleteWorkout,openPlan,planStep,planMinutes,savePlan};
+ return {view,toggleFood,selectDay,shiftWeek,openWeeks,openDiary,openDetails,context,afterRender,checkDate,openWorkout,workoutType,workoutMinutes,workoutCardio,workoutSetDay,workoutDay,saveWorkout,deleteWorkout,openPlan,planStep,planMinutes,savePlan};
 })();
