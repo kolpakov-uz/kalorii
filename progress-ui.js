@@ -1,5 +1,7 @@
 const ProgressUI=(()=>{
  const state={open:false,week:null,selected:null,day:null},foodAnimations=new WeakMap(),foodTiming={duration:450,easing:'cubic-bezier(.42,0,.58,1)'};
+ const motionKey='kalorii-progress-motion';let motionChoice=null;
+ try{const choice=localStorage.getItem(motionKey);if(choice==='on'||choice==='off')motionChoice=choice==='on'}catch(e){}
  const arg=value=>esc(JSON.stringify(String(value)));
  const foodRules='Успешный день: калории в пределах ±10% от плана, белок — от 90% цели. Недобор калорий тоже считается отклонением. Итог прошедшего дня с записями появляется автоматически на следующий день. Сегодняшний и будущие дни не получают итоговую оценку, дни без записей остаются без данных. Вода учитывается отдельно. План текущего дня обновляется вместе с настройками. Норма прошедшего дня сохраняется.';
  const names={good:'Успешно',off:'Неуспешно',unknown:'Без данных',pending:'Сегодня',future:'День ещё не наступил'},marks={good:'✓',off:'!',unknown:'—',pending:'…',future:'·'};
@@ -39,7 +41,7 @@ const ProgressUI=(()=>{
     <div class="progress-calendar" role="group" aria-label="Дни недели">${week.days.map(day=>`<button onclick="ProgressUI.selectDay('${day.day}',this)" data-progress-date="${day.day}" aria-label="${stamp(day.day)}, ${names[day.status]}" aria-pressed="${day.day===selected.day}" ${day.status==='future'?'disabled':''}><span>${cap(date(day.day).toLocaleDateString('ru',{weekday:'short'}))}</span><b>${date(day.day).getDate()}</b><span class="progress-day-mark ${day.status}" aria-hidden="true">${marks[day.status]}</span></button>`).join('')}</div>
     <div class="progress-selected-day" aria-live="polite">${dayMarkup(selected)}</div>
 
-   </div></div></div></section>`;
+   </div></div></div>${reduced()?'<div class="progress-motion-notice"><p>Плавная анимация отключена настройкой устройства или приложения.</p><button onclick="ProgressUI.enableMotion(this)">Включить плавную анимацию</button></div>':''}</section>`;
  }
  function goalCard(){
   const goal=S.goal,measure=goal&&GoalProgress.measure(S,goal,today());
@@ -55,7 +57,11 @@ const ProgressUI=(()=>{
   return `<section class="card" aria-label="Тренировки за неделю"><div class="progress-row"><h3>Тренировки на неделе</h3><span class="progress-muted">${range(info.start)}</span></div><div class="progress-metric"><div class="progress-row"><span>Силовые дни</span><b>${info.strengthDays}${info.targetDays?' из '+info.targetDays:' · без плана'}</b></div>${info.targetDays?bar(info.strengthDays,info.targetDays,'План силовых дней'):''}</div><div class="progress-metric"><div class="progress-row"><span>Кардио</span><b>${f1(info.cardioMinutes)}${info.targetCardio?' из '+info.targetCardio:' '} мин${info.targetCardio?'':' · без плана'}</b></div>${info.targetCardio?bar(info.cardioMinutes,info.targetCardio,'План кардио'):''}</div>${info.unknownMixed?`<p class="progress-muted">Смешанных записей без времени кардио: ${info.unknownMixed}. Уточните их в списке ниже.</p>`:''}<p class="progress-muted">Тренировки — по записям. Изменения тела — по замерам.</p><div class="progress-history-row"><details class="progress-workout-history"><summary>Записи за неделю · ${info.count}</summary><p class="progress-muted">Каждое занятие сохраняется отдельно. Два занятия в один день — один силовой день; минуты кардио складываются.</p>${history||'<p class="em">Тренировок за эту неделю пока нет.</p>'}</details><button class="progress-history-action" onclick="ProgressUI.openPlan()" aria-label="Настроить план тренировок">План</button></div></section><button class="pri progress-record" onclick="ProgressUI.openWorkout()">Записать тренировку</button>`;
  }
  function view(){const goal=S.goal;return `<div class="progress-screen"><div class="progress-heading"><h1>Мой прогресс</h1><p class="sub">${goal?`Цель — ${MN[goal.m].toLowerCase()} ${f1(goal.target)} ${GT[goal.type].u}`:'Результат, питание и тренировки'}</p></div>${goalCard()}${foodCard()}${trainingCard()}</div>`}
- function reduced(){return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}
+ function reduced(){return motionChoice===null?!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches:!motionChoice}
+ function motionEnabled(){return !reduced()}
+ function setMotion(enabled){motionChoice=!!enabled;try{localStorage.setItem(motionKey,motionChoice?'on':'off')}catch(e){}}
+ function toggleMotion(){setMotion(!motionEnabled());render()}
+ function enableMotion(button){setMotion(true);button?.closest('.progress-motion-notice')?.remove();if(!state.open)toggleFood()}
  function motionFor(panel){let motion=foodAnimations.get(panel);if(!motion){motion={height:null,content:null,icons:[],version:0,iconVersion:0};foodAnimations.set(panel,motion)}return motion}
  function animateFood(panel,from,opening,withContent){
   const motion=motionFor(panel),content=panel.querySelector('.progress-collapse-content'),token=++motion.version,target=opening?content.scrollHeight:0;
@@ -140,5 +146,5 @@ const ProgressUI=(()=>{
  function planStep(key,amount){if(!planDraft)return;if(key==='days'&&[-1,1].includes(amount))planDraft.days=Math.max(0,Math.min(7,planDraft.days+amount));if(key==='cardio'&&[-15,15].includes(amount))planDraft.cardio=Math.max(0,Math.min(1260,planDraft.cardio+amount));document.getElementById('progress-plan-days').textContent=planDraft.days;document.getElementById('progress-plan-cardio').textContent=planDraft.cardio}
  function planMinutes(minutes){if(!planDraft||!WMINUTES.includes(minutes))return;planDraft.minutes=minutes;document.querySelectorAll('[data-plan-minutes]').forEach(button=>{const on=Number(button.dataset.planMinutes)===minutes;button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on))})}
  function savePlan(){if(!planDraft)return;const old={wkGoal:S.wkGoal,wkCardioGoal:S.wkCardioGoal,wkPlanMinutes:S.wkPlanMinutes};S.wkGoal=planDraft.days;S.wkCardioGoal=planDraft.cardio;S.wkPlanMinutes=planDraft.minutes;if(!save()){Object.assign(S,old);return toast('Не удалось сохранить план.')}closeSheet();render();toast('План тренировок сохранён.')}
- return {view,toggleFood,selectDay,shiftWeek,openWeeks,openDiary,openDetails,context,afterRender,checkDate,openWorkout,workoutType,workoutMinutes,workoutCardio,workoutSetDay,workoutDay,saveWorkout,deleteWorkout,openPlan,planStep,planMinutes,savePlan};
+ return {view,toggleFood,selectDay,shiftWeek,openWeeks,openDiary,openDetails,context,afterRender,checkDate,openWorkout,workoutType,workoutMinutes,workoutCardio,workoutSetDay,workoutDay,saveWorkout,deleteWorkout,openPlan,planStep,planMinutes,savePlan,motionEnabled,toggleMotion,enableMotion};
 })();
