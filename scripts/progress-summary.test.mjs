@@ -52,3 +52,85 @@ test('the current coach context keeps body results separate and never offers an 
  for(const file of ['goal-progress.js','progress-data.js','progress-ui.js','goal-ui.js'])vm.runInContext(read(file),vmContext);
  const text=vm.runInContext('goalCtx0()',vmContext);assert.match(text,/30% пути/);assert.match(text,/Общего процента питания и тренировок нет/);assert.doesNotMatch(text,/75% до|83[.,]3%|срок:|питание 50%/);
 });
+
+const flexNorm={k:2340,p:160,f:60},flexOptions={today,norm:flexNorm};
+const flexState=()=>({...base(),profile:{sex:'m',a:30,h:180,w:80,act:1.55,goal:'abs'},goal:{type:'abs',m:'waist',start:90,target:80,startDate:'2026-11-01'}});
+function flexFood(state,day,k=2000,p=148,f=58){food(state,day,k,p);state.log[day][0].f=f}
+const codes=result=>result.reasons.map(reason=>reason.code);
+
+test('one moderate deficit is successful for fat loss with the individual calorie floor and sufficient macros',()=>{
+ const state=flexState();flexFood(state,'2026-11-28');const result=data.nutritionDay(state,'2026-11-28',flexOptions);
+ assert.equal(result.status,'good');assert.equal(result.low.allowed,true);assert.equal(result.low.count,1);assert.equal(result.low.floor,1940);assert.equal(result.f,58);assert.deepEqual(Array.from(codes(result)),[]);
+ assert.equal(data.nutritionWeek(state,flexOptions).counts.good,1);
+});
+
+test('the rolling seven-day window includes the previous Sunday and never withdraws the first day retroactively',()=>{
+ const state=flexState(),opts={today:'2026-11-30',norm:flexNorm};for(const day of ['2026-11-22','2026-11-23','2026-11-24'])flexFood(state,day);
+ assert.equal(data.nutritionDay(state,'2026-11-22',opts).status,'good');for(const [day,count] of [['2026-11-23',2],['2026-11-24',3]]){const result=data.nutritionDay(state,day,opts);assert.equal(result.status,'off');assert.equal(result.low.count,count);assert.ok(codes(result).includes('calories_repeat'))}
+ assert.equal(data.nutritionWeek(state,{...opts,start:'2026-11-23'}).counts.off,2);
+});
+
+test('a deficit six days ago counts but one seven days ago releases the allowance',()=>{
+ const state=flexState();flexFood(state,'2026-11-21');flexFood(state,'2026-11-28');assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');
+ flexFood(state,'2026-11-22');let result=data.nutritionDay(state,'2026-11-28',flexOptions);assert.equal(result.status,'off');assert.equal(result.low.count,2);delete state.log['2026-11-22'];assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');
+});
+
+test('an intake below the individual floor never receives the exception and consumes a low day in later windows',()=>{
+ const state=flexState();flexFood(state,'2026-11-27',1666);flexFood(state,'2026-11-28');let result=data.nutritionDay(state,'2026-11-27',flexOptions);assert.equal(result.status,'off');assert.equal(result.low.allowed,false);assert.ok(codes(result).includes('calories_floor'));
+ result=data.nutritionDay(state,'2026-11-28',flexOptions);assert.equal(result.low.count,2);assert.ok(codes(result).includes('calories_repeat'));
+});
+
+test('calorie floor and protein and fat boundaries are inclusive and preserve normal-day rules',()=>{
+ const state=flexState(),day='2026-11-28';for(const [k,p,f,status] of [[1940,144,54,'good'],[1939.9,144,54,'off'],[2000,144,66,'good'],[2000,143.9,58,'off'],[2000,148,53.9,'off'],[2000,148,66.1,'off'],[2106,144,0,'good'],[2574,144,0,'good'],[2574.1,148,58,'off']]){flexFood(state,day,k,p,f);assert.equal(data.nutritionDay(state,day,flexOptions).status,status,[k,p,f].join(','))}
+});
+
+test('the adult sex-specific reference prevents a low estimated expenditure from removing the lower limit',()=>{
+ for(const [sex,k,expected] of [['m',1700,1500],['f',1500,1200]]){const state=flexState();state.profile={...state.profile,sex,h:150,w:50,act:1.2};flexFood(state,'2026-11-28',expected,100,40);const opts={today,norm:{k,p:100,f:40}},result=data.nutritionDay(state,'2026-11-28',opts);assert.equal(result.low.floor,expected);assert.equal(result.status,'good');state.log['2026-11-28'][0].k=expected-1;assert.ok(codes(data.nutritionDay(state,'2026-11-28',opts)).includes('calories_floor'))}
+});
+
+test('incomplete fat data or a missing fat plan cannot grant a calorie exception',()=>{
+ const state=flexState(),day='2026-11-28';flexFood(state,day);delete state.log[day][0].f;let result=data.nutritionDay(state,day,flexOptions);assert.equal(result.status,'off');assert.ok(codes(result).includes('fat_unknown'));
+ flexFood(state,day);result=data.nutritionDay(state,day,{today,norm:{k:2340,p:160}});assert.equal(result.status,'off');assert.equal(result.low.allowed,false);
+ state.log[day][0].f=NaN;result=data.nutritionDay(state,day,flexOptions);assert.equal(result.status,'off');assert.ok(codes(result).includes('fat_unknown'));
+});
+
+test('gain, maintenance without a fat-loss goal, minors and incomplete profiles do not get an exception',()=>{
+ for(const alter of [s=>s.profile.goal='gain',s=>{s.profile.goal='keep';s.goal=null},s=>s.profile.a=17,s=>delete s.profile.h,s=>s.profile.w=45]){const state=flexState();alter(state);flexFood(state,'2026-11-28');assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'off')}
+ const state=flexState();state.profile.goal='keep';flexFood(state,'2026-11-28');assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');
+});
+
+test('strong under-eating also fails inside an unusually low custom target range',()=>{
+ const state=flexState();flexFood(state,'2026-11-28',1666);const result=data.nutritionDay(state,'2026-11-28',{today,norm:{k:1700,p:160,f:60}});assert.equal(result.status,'off');assert.ok(codes(result).includes('calories_floor'));
+});
+
+test('a low day that failed protein or fat requirements still counts as a deficit on the next day',()=>{
+ const state=flexState();flexFood(state,'2026-11-27',2000,100,30);flexFood(state,'2026-11-28');assert.equal(data.nutritionDay(state,'2026-11-27',flexOptions).status,'off');assert.ok(codes(data.nutritionDay(state,'2026-11-28',flexOptions)).includes('calories_repeat'));
+});
+
+test('editing or deleting an earlier entry recalculates later decisions without mutating diary data',()=>{
+ const state=flexState();flexFood(state,'2026-11-27');flexFood(state,'2026-11-28');const before=JSON.stringify(state);assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'off');assert.equal(JSON.stringify(state),before);
+ state.log['2026-11-27'][0].k=2340;assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');state.log['2026-11-27'][0].k=2000;assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'off');delete state.log['2026-11-27'];assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');
+});
+
+test('today and future dates cannot receive or consume a finalized exception and empty days remain unknown',()=>{
+ const state=flexState();flexFood(state,today);flexFood(state,'2026-11-30');flexFood(state,'2026-11-28');assert.equal(data.nutritionDay(state,today,flexOptions).status,'pending');assert.equal(data.nutritionDay(state,'2026-11-30',flexOptions).status,'future');assert.equal(data.nutritionDay(state,'2026-11-28',flexOptions).status,'good');assert.equal(data.nutritionDay(state,'2026-11-27',flexOptions).status,'unknown');
+});
+
+test('year boundaries and leap days keep the same rolling window',()=>{
+ for(const [first,last,current] of [['2026-12-31','2027-01-01','2027-01-02'],['2028-02-29','2028-03-01','2028-03-02']]){const state=flexState();flexFood(state,first);flexFood(state,last);assert.equal(data.nutritionDay(state,last,{today:current,norm:flexNorm}).low.count,2)}
+});
+
+test('daily snapshots freeze calorie floor, fat plan and goal across later profile changes',()=>{
+ const state=flexState();flexFood(state,today);assert.equal(data.captureTargets(state,flexOptions),true);assert.equal(state.foodDays[today].policy.estimated,false);const frozen=JSON.stringify(state.foodDays[today].policy);
+ state.profile={...state.profile,w:100,act:1.725,goal:'gain'};const next={today:'2026-11-30',norm:{k:3000,p:180,f:90}};flexFood(state,'2026-11-30',3000,180,90);data.captureTargets(state,next);assert.equal(JSON.stringify(state.foodDays[today].policy),frozen);assert.equal(state.foodDays[today].f,60);assert.equal(data.nutritionDay(state,today,next).status,'good');assert.equal(state.foodDays['2026-11-30'].policy.loss,false);assert.equal(data.nutritionDay(state,'2026-11-30',next).status,'pending');
+});
+
+test('legacy target migration preserves saved calories and protein, marks estimates and is idempotent',()=>{
+ const state=flexState(),day='2026-11-28';flexFood(state,day);state.foodDays[day]={complete:false,k:2000,p:120};assert.equal(data.captureTargets(state,flexOptions),true);const snapshot=state.foodDays[day];assert.equal(snapshot.k,2000);assert.equal(snapshot.p,120);assert.equal(snapshot.f,51.3);assert.equal(snapshot.policy.estimated,true);assert.equal(data.captureTargets(state,flexOptions),false);
+ state.profile.act=1.2;data.captureTargets(state,flexOptions);assert.equal(state.foodDays[day].policy.minK,snapshot.policy.minK);
+});
+
+test('backup retains new snapshots and rejects malformed optional policy metadata',()=>{
+ const state=flexState();flexFood(state,today);Object.assign(state.log[today][0],{id:'flex-food',n:'Еда',m:'b',g:100});data.captureTargets(state,flexOptions);const restored=backup.parse(backup.stringify(state));assert.deepEqual(restored.foodDays[today].policy,state.foodDays[today].policy);assert.equal(restored.foodDays[today].f,60);
+ for(const alter of [s=>s.foodDays[today].policy.minK=0,s=>s.foodDays[today].policy.v=2,s=>s.foodDays[today].policy.loss='true',s=>s.foodDays[today].policy.estimated='false',s=>s.foodDays[today].f=-1]){const invalid=structuredClone(state);alter(invalid);assert.throws(()=>backup.parse(backup.stringify(invalid)))}
+});

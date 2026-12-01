@@ -1,17 +1,21 @@
 import {test,expect} from '@playwright/test';
 const TODAY='2026-11-29';
-async function open(page,{reduced=false,mixed=false,noGoal=false}={}){
+async function open(page,{reduced=false,mixed=false,noGoal=false,flex=false}={}){
  if(reduced)await page.emulateMedia({reducedMotion:'reduce'});
  await page.route('**/*',async route=>{const url=new URL(route.request().url());if(url.hostname==='127.0.0.1')return route.continue();if(url.hostname==='kalorii-ai.crytime04.workers.dev'){const body=route.request().postDataJSON()||{};return route.fulfill({json:body.mode==='access'?{allowed:true}:body.mode==='nutrition'?{text:'{"rows":[]}'}:{text:'{"actions":[],"reply":"Тест"}'}})}return route.fulfill({body:'',contentType:'text/javascript'})});
- await page.addInitScript(({TODAY,mixed,noGoal})=>{
+ await page.addInitScript(({TODAY,mixed,noGoal,flex})=>{
   const NativeDate=Date;let fixed=NativeDate.parse(TODAY+'T12:00:00+05:00');window.__setAppDate=day=>{fixed=NativeDate.parse(day+'T12:00:00+05:00')};window.Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[fixed]))}static now(){return fixed}};
   window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:12345}},colorScheme:'dark',isVersionAtLeast:()=>false,onEvent(){},ready(){},expand(){}}};
   const state={profile:{sex:'m',a:30,h:180,w:80,act:1.2,goal:'keep'},weights:[{d:'2026-11-01',w:80}],goal:noGoal?null:{type:'abs',m:'waist',start:90,target:80,startDate:'2026-11-01'},meas:[{d:TODAY,waist:87}],log:{},foodDays:{},wkGoal:3,wkCardioGoal:90,wkPlanMinutes:45,wk:[{id:'a',d:'2026-11-23',t:['str'],m:45},{id:'b',d:'2026-11-26',t:['str'],m:45},{id:'c',d:'2026-11-25',t:['cardio'],m:30},{id:'d',d:'2026-11-28',t:['cardio'],m:30}],nutrition:{version:1,rows:[],defaults:{}},hist:{},chat:[]};
   for(const day of ['2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-28']){state.log[day]=[{id:'f'+day,n:'Тестовая еда',m:'b',g:100,k:day==='2026-11-25'?2450:2000,p:120,f:20,c:100}];state.foodDays[day]={complete:false,k:2000,p:120}}
   state.log[TODAY]=[{id:'today',n:'Еда за сегодня',m:'b',g:100,k:1480,p:80,f:40,c:100}];
   if(mixed)state.wk.push({id:'mixed-legacy',d:'2026-11-27',t:['str','cardio'],m:45});
+  if(flex){
+   state.profile={sex:'m',a:30,h:180,w:80,act:1.55,goal:'abs'};state.custom={p:160,f:60,c:300};state.log={};state.foodDays={};
+   for(const [day,k,f] of [['2026-11-22',2000,58],['2026-11-23',2020,58],['2026-11-24',2380,60],['2026-11-25',1666,58],['2026-11-26',2000,40],['2026-11-28',2380,60],[TODAY,2000,58]])state.log[day]=[{id:'flex-'+day,n:'Тестовая еда',m:'b',g:100,k,p:148,f,c:100}];
+  }
   if(!localStorage.getItem('kalorii-v1-telegram-12345'))localStorage.setItem('kalorii-v1-telegram-12345',JSON.stringify(state));
- },{TODAY,mixed,noGoal});
+ },{TODAY,mixed,noGoal,flex});
  await page.goto('/');await expect(page.locator('#tabs')).toBeVisible();await page.getByRole('button',{name:'Прогресс',exact:true}).click();await expect(page.locator('.progress-screen')).toBeVisible();await page.waitForTimeout(350);
 }
 test('the approved overview has four labeled tabs and independent goal, nutrition and training cards',async({page},testInfo)=>{
@@ -116,4 +120,18 @@ test('selecting a day with less detail animates the card height without changing
 
 test('closing returns keyboard focus and returning to Progress restores the open state without replaying motion',async({page})=>{
  await open(page);const button=page.locator('.progress-toggle');await button.click();await page.waitForTimeout(500);await page.getByRole('button',{name:'Открыть дневник',exact:true}).focus();await page.evaluate(()=>ProgressUI.toggleFood());await expect(button).toBeFocused();await page.waitForTimeout(500);expect(await page.locator('.progress-collapse-clip').evaluate(el=>el.inert)).toBe(true);await button.click();await page.waitForTimeout(500);await page.getByRole('button',{name:'Дневник',exact:true}).click();await page.getByRole('button',{name:'Прогресс',exact:true}).click();await expect(page.locator('.progress-toggle')).toHaveAttribute('aria-expanded','true');await expect(page.locator('[data-food-up]')).toHaveCSS('opacity','1');await expect(page.locator('[data-current-label]')).toHaveText('Дни и причины');expect(await page.locator('#progress-food-panel').evaluate(el=>el.getAnimations().length)).toBe(0);expect(await page.locator('#progress-food-panel').evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThan(250);
+});
+
+test('the calendar explains a repeated deficit across weeks and recalculates after an earlier diary edit',async({page})=>{
+ await open(page,{flex:true});await page.locator('.progress-toggle').click();await page.locator('[data-progress-date="2026-11-23"]').click();await expect(page.locator('.progress-note strong')).toHaveText('Недобор повторился за 7 дней');await expect(page.locator('.progress-note p')).toContainText('второй раз за 7 дней');await expect(page.locator('[data-food-count="good"]')).toHaveText('2 дня');await expect(page.locator('[data-food-count="off"]')).toHaveText('3 дня');
+ await page.getByRole('button',{name:'Выбрать неделю питания',exact:true}).click();await page.getByRole('button',{name:'Предыдущая неделя',exact:true}).click();await page.getByRole('button',{name:'Закрыть выбор недели',exact:true}).click();await expect(page.locator('.progress-note strong')).toHaveText('Разовый недобор допустим');await expect(page.locator('.progress-selected-day .progress-pill')).toHaveText('Успешно');await expect(page.locator('.progress-note p')).toContainText('Белок и жиры в норме');await expect(page.locator('.progress-kpis')).toContainText('Нижний ориентир: 1940 ккал');
+ await page.getByRole('button',{name:'Выбрать неделю питания',exact:true}).click();await page.getByRole('button',{name:'Следующая неделя',exact:true}).click();await page.getByRole('button',{name:'Закрыть выбор недели',exact:true}).click();await page.locator('[data-progress-date="2026-11-23"]').click();await page.evaluate(()=>{delete S.log['2026-11-22'];save();render()});await expect(page.locator('.progress-note strong')).toHaveText('Разовый недобор допустим');await expect(page.locator('[data-food-count="good"]')).toHaveText('3 дня');await expect(page.locator('[data-food-count="off"]')).toHaveText('2 дня');
+ await page.reload();await page.getByRole('button',{name:'Прогресс',exact:true}).click();await page.locator('.progress-toggle').click();await page.locator('[data-progress-date="2026-11-23"]').click();await expect(page.locator('.progress-note strong')).toHaveText('Разовый недобор допустим');await expect(page.locator('.progress-goal')).toContainText('30% пути');
+});
+
+test('a strong deficit is never excused and the rules and coach explain the personal limit at phone width',async({page},testInfo)=>{
+ await page.setViewportSize({width:320,height:844});await open(page,{flex:true});await page.locator('.progress-toggle').click();await page.locator('[data-progress-date="2026-11-25"]').click();await expect(page.locator('.progress-note strong')).toHaveText('Калории ниже персонального ориентира');await expect(page.locator('.progress-note p')).toContainText('разовое исключение не применяется');await expect(page.locator('.progress-selected-day .progress-pill')).toHaveText('Неуспешно');await expect(page.locator('.progress-kpis')).toContainText('1940 ккал');
+ await page.locator('[data-progress-date="2026-11-26"]').click();await expect(page.locator('.progress-note p')).toContainText('не хватает 14 г жиров');await expect(page.locator('.progress-note p')).toContainText('Дней с недобором за последние 7: 4');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.wrangler/flex7-'+testInfo.project.name+'.png',fullPage:true,animations:'disabled'});
+ const context=await page.evaluate(()=>ProgressUI.context());expect(context).toContain('один день');expect(context).toContain('предыдущие шесть дней');expect(context).toContain('2026-11-25: off');expect(context).toContain('calories_floor');expect(context.length).toBeLessThan(4500);
+ await page.getByRole('button',{name:'Выбрать неделю питания',exact:true}).click();await page.locator('.progress-rules summary').click();await expect(page.locator('.progress-rules')).toContainText('Второй недобор за 7 дней');await expect(page.locator('.progress-rules')).toContainText('Вода учитывается отдельно');await expect(page.getByRole('button',{name:/День.*заполнен/})).toHaveCount(0);
 });

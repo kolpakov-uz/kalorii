@@ -19,12 +19,14 @@ const DiaryBackup=(()=>{
  const goal=required(shape({type:choice('abs','lose','arm','fat'),m:choice('waist','weight','arm','bf'),start:num,target:num,startDate:date}),['type','m','start','target','startDate']);
  const cache=required(shape({n:text,g:num,dishId:id,...macros}),['n','g','k','p','f','c']);
  const history=shape({r:choice('me','ai'),t:text,ids:array(id),lbl:text,task:id,thread:id,photo:bool,img:pattern(/^(?:|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/)});
+ const nutritionPolicy=required(shape({v:choice(1),loss:bool,minK:num,estimated:bool}),['v','loss','minK','estimated']);
+ const foodDay=required(shape({complete:bool,k:num,p:num,f:num,policy:nutritionPolicy}),['complete','k','p']);
  function parse(raw){
   if(typeof raw!=='string'||raw.length>20*1024*1024)fail();
   const envelope=JSON.parse(raw,(key,value)=>['__proto__','constructor','prototype'].includes(key)?fail():value);
   if(envelope?.format!=='kalorii-backup'||envelope.version!==1)fail();
   const input=obj(envelope.data),out={profile:null,log:{},water:{},weights:[],custom:null,foods:[],goal:null,meas:[],coachMode:'strict',wk:[],wkGoal:3,wkPlanMinutes:45,dc:{},rem:{on:{},t:{},fired:{}},chat:[],hist:{}};
-  const readers={profile:nullable(profile),log:map(array(food),date),water:map(num,date),weights:array(required(shape({d:date,w:num}),['d','w'])),custom:nullable(required(shape({p:num,f:num,c:num}),['p','f','c'])),foods:array(savedFood),goal:nullable(goal),meas:array(required(shape({d:date,waist:num,neck:num,hip:num,arm:num,weight:num,bf:num}),['d'])),coachMode:choice('soft','strict','hard'),wk:array(required(shape({id,d:date,t:array(choice('str','abs','cardio')),m:num,cardioMinutes:num}),['id','d','t','m'])),foodDays:map(required(shape({complete:bool,k:num,p:num}),['complete','k','p']),date),wkCardioGoal:num,wkGoal:num,wkPlanMinutes:choice(15,30,45,60,75,90,105,120,135,150,165,180),dc:map(cache),chat:array(required(shape({role:choice('user','assistant'),content:text}),['role','content'])),hist:map(array(history),pattern(/^\d{4}-\d{2}-\d{2}\|[blds]$/)),ownKb:bool};
+  const readers={profile:nullable(profile),log:map(array(food),date),water:map(num,date),weights:array(required(shape({d:date,w:num}),['d','w'])),custom:nullable(required(shape({p:num,f:num,c:num}),['p','f','c'])),foods:array(savedFood),goal:nullable(goal),meas:array(required(shape({d:date,waist:num,neck:num,hip:num,arm:num,weight:num,bf:num}),['d'])),coachMode:choice('soft','strict','hard'),wk:array(required(shape({id,d:date,t:array(choice('str','abs','cardio')),m:num,cardioMinutes:num}),['id','d','t','m'])),foodDays:map(foodDay,date),wkCardioGoal:num,wkGoal:num,wkPlanMinutes:choice(15,30,45,60,75,90,105,120,135,150,165,180),dc:map(cache),chat:array(required(shape({role:choice('user','assistant'),content:text}),['role','content'])),hist:map(array(history),pattern(/^\d{4}-\d{2}-\d{2}\|[blds]$/)),ownKb:bool};
   for(const [key,read] of Object.entries(readers))if(input[key]!==undefined)out[key]=read(input[key]);
   if(input.nutrition){
    const row=required(shape({key:text,n:text,aliases:array(text),origin:choice('manual','estimate','usda','off'),source:text,ref:text,checkedAt:num,updatedAt:num,sourceAttemptAt:num,...macros}),['key','n','k','p','f','c','origin','checkedAt','updatedAt']);
@@ -47,7 +49,7 @@ const DiaryBackup=(()=>{
   if(!Number.isInteger(out.wkGoal)||out.wkGoal<0||out.wkGoal>7)fail();
   if(out.wkCardioGoal!==undefined&&(!Number.isInteger(out.wkCardioGoal)||out.wkCardioGoal<0||out.wkCardioGoal>1260||out.wkCardioGoal%15))fail();
   for(const entry of out.wk)if(entry.cardioMinutes!==undefined&&entry.cardioMinutes>entry.m)fail();
-  for(const day of Object.values(out.foodDays||{}))if(day.k<=0)fail();
+  for(const day of Object.values(out.foodDays||{}))if(day.k<=0||(day.policy&&day.policy.minK<=0))fail();
   return out;
  }
  function stringify(state){return JSON.stringify({format:'kalorii-backup',version:1,exportedAt:new Date().toISOString(),nutritionAttribution:{usda:'USDA FoodData Central — CC0 — https://fdc.nal.usda.gov/',openFoodFacts:'Open Food Facts — ODbL 1.0 / DbCL — https://world.openfoodfacts.org/ — https://opendatacommons.org/licenses/odbl/1-0/'},data:state})}

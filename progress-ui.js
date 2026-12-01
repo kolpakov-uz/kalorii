@@ -3,7 +3,7 @@ const ProgressUI=(()=>{
  const motionKey='kalorii-progress-motion';let motionChoice=null;
  try{const choice=localStorage.getItem(motionKey);if(choice==='on'||choice==='off')motionChoice=choice==='on'}catch(e){}
  const arg=value=>esc(JSON.stringify(String(value)));
- const foodRules='Успешный день: калории в пределах ±10% от плана, белок — от 90% цели. Недобор калорий тоже считается отклонением. Итог прошедшего дня с записями появляется автоматически на следующий день. Сегодняшний и будущие дни не получают итоговую оценку, дни без записей остаются без данных. Вода учитывается отдельно. План текущего дня обновляется вместе с настройками. Норма прошедшего дня сохраняется.';
+ const foodRules='Обычный успешный день: калории в пределах ±10% плана, белок — от 90% цели. При снижении жира допускается один день ниже этого диапазона за любые 7 дней: калории не ниже персонального ориентира, белок от 90%, жиры в пределах 90–110% плана. Проверяются предыдущие шесть дней, включая другую календарную неделю. Второй недобор за 7 дней и следующие — отклонение; сильный недобор не получает исключение даже в первый раз. Для набора массы исключение не применяется. Нижний ориентир рассчитывается для взрослых по профилю и не является медицинской границей безопасности. Вода учитывается отдельно. Оценка — по записям: учитывайте всё съеденное. Итог дня появляется завтра, дни без записей остаются без данных. Норма и порог прошедшего дня сохраняются; для старых записей без этих данных порог приблизительно восстанавливается по текущему профилю.';
  const names={good:'Успешно',off:'Неуспешно',unknown:'Без данных',pending:'Сегодня',future:'День ещё не наступил'},marks={good:'✓',off:'!',unknown:'—',pending:'…',future:'·'};
  const cap=s=>s.replace(/^./,letter=>letter.toUpperCase()),date=d=>new Date(d+'T12:00:00');
  const stamp=d=>date(d).toLocaleDateString('ru',{day:'numeric',month:'long',...(d.slice(0,4)!==today().slice(0,4)?{year:'numeric'}:{})});
@@ -15,20 +15,38 @@ const ProgressUI=(()=>{
  function bar(value,target,label){const pc=target>0?Math.max(0,Math.min(100,value/target*100)):0;return `<div class="trk" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${R(pc)}" style="--w:${pc}%"><div class="fb"></div></div>`}
  function counts(week){return `<div class="progress-counts">${[['good','Успешно'],['off','Неуспешно'],['unknown','Без данных']].map(([key,name])=>`<div><b data-food-count="${key}">${ProgressData.dayCount(week.counts[key])}</b><span class="${key}">${name}</span></div>`).join('')}</div>`}
  function reason(day){
-  if(day.status==='good')return 'Калории в диапазоне, белка достаточно.';
+  if(day.status==='good')return day.low?.allowed?'Первый недобор за последние 7 дней. Белок и жиры в норме.':'Калории в диапазоне, белка достаточно.';
   if(day.status==='pending')return 'Итог питания за этот день появится завтра.';
   if(day.status==='unknown')return day.count?'Не удалось оценить записи. Проверьте данные в дневнике.':'Нет записей питания. Этот день не оценивается.';
   if(day.status==='future')return 'Этот день ещё не наступил.';
-  return day.reasons.map(item=>item.code==='calories_high'?'На '+f1(item.delta)+' ккал выше верхней границы.':item.code==='calories_low'?'На '+f1(item.delta)+' ккал ниже нижней границы.':'До минимального количества белка не хватает '+f1(item.delta)+' г.').join(' ');
+  return day.reasons.map(item=>{
+   switch(item.code){
+    case 'calories_high':return 'На '+f1(item.delta)+' ккал выше верхней границы.';
+    case 'calories_low':return 'На '+f1(item.delta)+' ккал ниже нижней границы плана.';
+    case 'calories_floor':return 'На '+f1(item.delta)+' ккал ниже персонального ориентира. Для такого недобора разовое исключение не применяется.';
+    case 'calories_repeat':return (item.count===2?'Калории ниже плана второй раз за 7 дней.':'Дней с недобором за последние 7: '+item.count+'.')+' Проверьте достаточность питания.';
+    case 'fat_low':return 'Для разового исключения не хватает '+f1(item.delta)+' г жиров.';
+    case 'fat_high':return 'Жиры выше диапазона для исключения на '+f1(item.delta)+' г.';
+    case 'fat_unknown':return 'В записях не хватает данных о жирах для разового исключения.';
+    case 'protein_low':return 'До минимального количества белка не хватает '+f1(item.delta)+' г.';
+    default:return '';
+   }
+  }).filter(Boolean).join(' ');
  }
  function dayMarkup(day){
   const calorie=day.reasons.find(item=>item.code.startsWith('calories_')),protein=day.reasons.find(item=>item.code==='protein_low'),plan=day.target;
   let title=day.status==='good'?'Оба условия выполнены':day.status==='unknown'?'Недостаточно записей':day.status==='future'?'Будущий день':'Рано подводить итог',description=reason(day);
-  if(day.status==='off'){
+  if(day.low){
+   const codes=new Set(day.reasons.map(item=>item.code));
+   title=day.low.allowed?'Разовый недобор допустим':codes.has('calories_floor')?'Калории ниже персонального ориентира':codes.has('calories_repeat')?'Недобор повторился за 7 дней':codes.has('fat_low')?'Не хватает жиров для исключения':codes.has('fat_high')?'Жиры вне диапазона для исключения':codes.has('fat_unknown')?'Недостаточно данных о жирах':protein?'Не хватает '+f1(protein.delta)+' г белка':'Калории ниже плана';
+   if(plan?.f&&day.f!==null)description+=' Жиры: '+f1(day.f)+' г; для исключения '+f1(plan.f*.9)+'–'+f1(plan.f*1.1)+' г.';
+   if(!day.low.allowed&&!codes.has('calories_floor')&&(!plan?.policy?.loss||!plan.f||!plan.p))description+=plan?.policy&&!plan.policy.loss?' Для этой цели разовое исключение не применяется.':' Для исключения нужны параметры профиля и норма жиров.';
+   if(day.low.floor&&day.low.estimated)description+=' Порог приблизительный: по текущему профилю.';
+  }else if(day.status==='off'){
    title=calorie?(calorie.code==='calories_high'?'+'+f1(calorie.delta)+' ккал к верхней границе':'−'+f1(calorie.delta)+' ккал до нижней границы'):'Не хватает '+f1(protein.delta)+' г белка';
    description=calorie?(protein?'Белка не хватает на '+f1(protein.delta)+' г. Причины статуса — калории и белок.':'Белка достаточно. Причина статуса — калории.'):'Калории в диапазоне. Причина статуса — белок.';
   }
-  const metrics=day.count&&plan?`<div class="progress-kpis"><div class="progress-kpi"><b>${f1(day.k)} <small>ккал</small></b><span>План: ${f1(plan.k*.9)}–${f1(plan.k*1.1)}</span></div><div class="progress-kpi"><b>${f1(day.p)} <small>г белка</small></b><span>Минимум: ${f1(plan.p*.9)} г</span></div></div>`:'';
+  const metrics=day.count&&plan?`<div class="progress-kpis"><div class="progress-kpi"><b>${f1(day.k)} <small>ккал</small></b><span>План: ${f1(plan.k*.9)}–${f1(plan.k*1.1)}</span>${day.low?.floor?'<span>Нижний ориентир: '+f1(day.low.floor)+' ккал</span>':''}</div><div class="progress-kpi"><b>${f1(day.p)} <small>г белка</small></b><span>Минимум: ${f1(plan.p*.9)} г</span></div></div>`:'';
   const actions=day.status==='future'?'':`<div class="progress-day-actions"><button onclick="ProgressUI.openDiary('${day.day}')">Открыть дневник</button></div>`;
   return `<div class="progress-day-heading"><div class="progress-row"><h3>${cap(date(day.day).toLocaleDateString('ru',{weekday:'long'}))}</h3><span class="progress-muted">${stamp(day.day)}</span></div><div><span class="progress-pill ${day.status}">${names[day.status]}</span></div></div>${metrics}<div class="progress-note ${day.status}"><strong>${title}</strong><p>${description}</p></div>${actions}`;
  }
@@ -94,7 +112,7 @@ const ProgressUI=(()=>{
  function openDetails(){const goal=S.goal,st=goal&&gStats();sheet(`<h2>История и настройки</h2>${st?`<h3>${MN[goal.m]}: история замеров</h3>${chartSvg(st,goal)}<button class="pri" onclick="closeSheet();openMeas()">Записать замер</button><button class="ghost" onclick="closeSheet();openGoalEdit()">Изменить старт и цель</button><button class="ghost" onclick="closeSheet();resetGoal()">Выбрать другую цель</button>`:''}<button class="ghost" onclick="closeSheet();go('stats')">Статистика дневника и другие замеры</button><p class="em">Достижение цели считается по замерам. Для веса используем среднее доступных замеров за 7 дней. Питание и тренировки показаны отдельно.</p>`)}
  function context(){
   const food=weeks(),work=training(),g=S.goal,m=g&&GoalProgress.measure(S,g,today());
-  return ` Цель: ${g?MN[g.m]+' '+g.target+' '+GT[g.type].u:'не выбрана'}. ${m?'По замерам '+f1(m.value)+' '+GT[g.type].u+', '+f1(m.percent)+'% пути; последний замер '+(m.latestDate||'не внесён')+'. ':''}Питание за ${food.start}–${food.end}: успешных дней ${food.counts.good}, неуспешных ${food.counts.off}, без данных ${food.counts.unknown}. Сегодняшний день ещё не оценивается. Успех: калории ±10% и белок от 90% сохранённого плана, для прошедших календарных дней с записями; подтверждение от пользователя не требуется. Тренировки: силовых дней ${work.strengthDays} из ${work.targetDays}, кардио ${work.cardioMinutes} из ${work.targetCardio} мин; отдельных записей ${work.count}, смешанных без времени кардио ${work.unknownMixed}. Записанные занятия: ${work.rows.map(row=>row.d+' '+workoutName(row)+' '+row.m+' мин'+(row.parts.cardioMinutes?' (кардио '+row.parts.cardioMinutes+' мин)':'')).join('; ')||'нет'}. Общего процента питания и тренировок нет. Не прибавляй тренировки к проценту тела, не трактуй отсутствие данных как нарушение, не выдумывай причины изменения замеров или точный срок достижения цели. Режим тренера: ${S.coachMode}.`;
+  return ` Цель: ${g?MN[g.m]+' '+g.target+' '+GT[g.type].u:'не выбрана'}. ${m?'По замерам '+f1(m.value)+' '+GT[g.type].u+', '+f1(m.percent)+'% пути; последний замер '+(m.latestDate||'не внесён')+'. ':''}Питание за ${food.start}–${food.end}: успешных дней ${food.counts.good}, неуспешных ${food.counts.off}, без данных ${food.counts.unknown}. Сегодняшний день ещё не оценивается. ${foodRules} Дни с недобором: ${food.days.filter(day=>day.low).map(day=>day.day+": "+day.status+", исключение "+(day.low.allowed?"применено":"не применено")+", дней с недобором за 7 дней "+day.low.count+", нижний ориентир "+(day.low.floor??"неизвестен")+" ккал, жиры "+day.f+" г (план "+(day.target.f??"неизвестен")+"), причины: "+day.reasons.map(item=>item.code).join(",")).join("; ")||"нет"}. Не называй нижний ориентир медицинским порогом безопасности; по записям нельзя гарантировать полноту дневника. Тренировки: силовых дней ${work.strengthDays} из ${work.targetDays}, кардио ${work.cardioMinutes} из ${work.targetCardio} мин; отдельных записей ${work.count}, смешанных без времени кардио ${work.unknownMixed}. Записанные занятия: ${work.rows.map(row=>row.d+' '+workoutName(row)+' '+row.m+' мин'+(row.parts.cardioMinutes?' (кардио '+row.parts.cardioMinutes+' мин)':'')).join('; ')||'нет'}. Общего процента питания и тренировок нет. Не прибавляй тренировки к проценту тела, не трактуй отсутствие данных как нарушение, не выдумывай причины изменения замеров или точный срок достижения цели. Режим тренера: ${S.coachMode}.`;
  }
  function afterRender(){alignDay();state.day=today();const panel=document.getElementById('progress-food-panel');if(panel)panel.firstElementChild.inert=panel.dataset.open!=='true'}
  function checkDate(){
