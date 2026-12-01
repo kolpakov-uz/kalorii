@@ -1,5 +1,5 @@
 const ProgressUI=(()=>{
- const state={open:false,week:null,selected:null,day:null},labelAnimations=new WeakMap();
+ const state={open:false,week:null,selected:null,day:null},foodAnimations=new WeakMap(),foodTiming={duration:450,easing:'cubic-bezier(.42,0,.58,1)'};
  const arg=value=>esc(JSON.stringify(String(value)));
  const foodRules='Успешный день: калории в пределах ±10% от плана, белок — от 90% цели. Недобор калорий тоже считается отклонением. Итог прошедшего дня с записями появляется автоматически на следующий день. Сегодняшний и будущие дни не получают итоговую оценку, дни без записей остаются без данных. Вода учитывается отдельно. План текущего дня обновляется вместе с настройками. Норма прошедшего дня сохраняется.';
  const names={good:'Успешно',off:'Неуспешно',unknown:'Без данных',pending:'Сегодня',future:'День ещё не наступил'},marks={good:'✓',off:'!',unknown:'—',pending:'…',future:'·'};
@@ -33,8 +33,8 @@ const ProgressUI=(()=>{
  function foodCard(){
   const week=weeks(),selected=selectedDay(week);
   return `<section class="card progress-food" aria-label="Итоги питания за неделю"><div class="progress-row"><h3>Питание на неделе</h3><button class="progress-period" title="Выбрать неделю и посмотреть правила" onclick="ProgressUI.openWeeks()" aria-label="Выбрать неделю питания" aria-haspopup="dialog">${range(week.start)}</button></div>${counts(week)}
-   <button class="progress-toggle" onclick="ProgressUI.toggleFood(this)" aria-label="${state.open?'Свернуть подробности':'Дни и причины'}" aria-expanded="${state.open}" aria-controls="progress-food-panel"><span class="progress-toggle-label"><span data-current-label>${state.open?'Свернуть подробности':'Дни и причины'}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-   <div id="progress-food-panel" class="progress-collapse" data-open="${state.open}" aria-hidden="${!state.open}"><div class="progress-collapse-clip" ${state.open?'':'inert'}><div class="progress-collapse-content">
+   <button class="progress-toggle" onclick="ProgressUI.toggleFood(this)" aria-label="Дни и причины" aria-expanded="${state.open}" aria-controls="progress-food-panel"><span class="progress-toggle-label"><span data-current-label>Дни и причины</span></span><span class="progress-toggle-icon" aria-hidden="true"><span data-food-down style="opacity:${state.open?0:1}"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span><span data-food-up style="opacity:${state.open?1:0}"><svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></span></span></button>
+   <div id="progress-food-panel" class="progress-collapse" data-open="${state.open}" aria-hidden="${!state.open}" style="height:${state.open?'auto':'0px'}"><div class="progress-collapse-clip" ${state.open?'':'inert'}><div class="progress-collapse-content" style="opacity:${state.open?1:0};transform:translateY(${state.open?0:6}px)">
 
     <div class="progress-calendar" role="group" aria-label="Дни недели">${week.days.map(day=>`<button onclick="ProgressUI.selectDay('${day.day}',this)" data-progress-date="${day.day}" aria-label="${stamp(day.day)}, ${names[day.status]}" aria-pressed="${day.day===selected.day}" ${day.status==='future'?'disabled':''}><span>${cap(date(day.day).toLocaleDateString('ru',{weekday:'short'}))}</span><b>${date(day.day).getDate()}</b><span class="progress-day-mark ${day.status}" aria-hidden="true">${marks[day.status]}</span></button>`).join('')}</div>
     <div class="progress-selected-day" aria-live="polite">${dayMarkup(selected)}</div>
@@ -56,18 +56,30 @@ const ProgressUI=(()=>{
  }
  function view(){const goal=S.goal;return `<div class="progress-screen"><div class="progress-heading"><h1>Мой прогресс</h1><p class="sub">${goal?`Цель — ${MN[goal.m].toLowerCase()} ${f1(goal.target)} ${GT[goal.type].u}`:'Результат, питание и тренировки'}</p></div>${goalCard()}${foodCard()}${trainingCard()}</div>`}
  function reduced(){return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}
- function animateLabel(button,text){
-  const current=button.querySelector('[data-current-label]'),wrap=current.parentElement,previous=labelAnimations.get(button);if(previous){previous.animations.forEach(animation=>animation.cancel());previous.ghost.remove()}
-  const before=current.textContent;current.textContent=text;button.setAttribute('aria-label',text);if(reduced()||!current.animate)return;
-  const ghost=document.createElement('span');ghost.className='progress-toggle-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=before;wrap.append(ghost);
-  const animations=[ghost.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-5px)'}],{duration:160,easing:'ease-out'}),current.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:200,easing:'ease-out'})];
-  const record={ghost,animations};labelAnimations.set(button,record);Promise.allSettled(animations.map(animation=>animation.finished)).then(()=>{ghost.remove();if(labelAnimations.get(button)===record)labelAnimations.delete(button)});
+ function motionFor(panel){let motion=foodAnimations.get(panel);if(!motion){motion={height:null,content:null,icons:[],version:0,iconVersion:0};foodAnimations.set(panel,motion)}return motion}
+ function animateFood(panel,from,opening,withContent){
+  const motion=motionFor(panel),content=panel.querySelector('.progress-collapse-content'),token=++motion.version,target=opening?content.scrollHeight:0;
+  const opacity=getComputedStyle(content).opacity,transform=getComputedStyle(content).transform;
+  motion.height?.cancel();motion.content?.cancel();panel.style.height=opening?'auto':'0px';content.style.opacity=opening?'1':'0';content.style.transform=opening?'translateY(0)':'translateY(6px)';
+  if(reduced()||!panel.animate){motion.height=motion.content=null;return}
+  motion.height=panel.animate([{height:from+'px'},{height:target+'px'}],foodTiming);
+  if(withContent)motion.content=content.animate([{opacity,transform},{opacity:opening?1:0,transform:opening?'translateY(0)':'translateY(6px)'}],foodTiming);
+  motion.height.finished.then(()=>{if(token===motion.version){motion.height=null;if(panel.isConnected)panel.style.height=panel.dataset.open==='true'?'auto':'0px'}}).catch(()=>{});
+ }
+ function animateArrows(button,panel,opening){
+  const motion=motionFor(panel),token=++motion.iconVersion,down=button.querySelector('[data-food-down]'),up=button.querySelector('[data-food-up]'),outgoing=opening?down:up,incoming=opening?up:down;
+  const fromOut=getComputedStyle(outgoing).opacity,fromIn=getComputedStyle(incoming).opacity;motion.icons.forEach(animation=>animation.cancel());down.style.opacity=opening?'0':'1';up.style.opacity=opening?'1':'0';
+  if(reduced()||!outgoing.animate){motion.icons=[];return}
+  motion.icons=[outgoing.animate([{opacity:fromOut,offset:0},{opacity:0,offset:.5},{opacity:0,offset:1}],{duration:240,easing:'ease-in-out'}),incoming.animate([{opacity:fromIn,offset:0},{opacity:0,offset:.5},{opacity:1,offset:1}],{duration:240,easing:'ease-in-out'})];
+  Promise.allSettled(motion.icons.map(animation=>animation.finished)).then(()=>{if(token===motion.iconVersion)motion.icons=[]});
  }
  function toggleFood(button){
-  state.open=!state.open;const panel=document.getElementById('progress-food-panel');if(!panel)return;button=button||document.querySelector('.progress-toggle');button.setAttribute('aria-expanded',String(state.open));
-  if(!state.open&&panel.contains(document.activeElement))button.focus({preventScroll:true});panel.dataset.open=String(state.open);panel.setAttribute('aria-hidden',String(!state.open));panel.firstElementChild.inert=!state.open;animateLabel(button,state.open?'Свернуть подробности':'Дни и причины');
+  const panel=document.getElementById('progress-food-panel');button=button||document.querySelector('.progress-toggle');if(!panel||!button)return;
+  const from=panel.getBoundingClientRect().height;state.open=!state.open;button.setAttribute('aria-expanded',String(state.open));
+  if(!state.open&&panel.contains(document.activeElement))button.focus({preventScroll:true});panel.dataset.open=String(state.open);panel.setAttribute('aria-hidden',String(!state.open));panel.firstElementChild.inert=!state.open;
+  animateArrows(button,panel,state.open);animateFood(panel,from,state.open,true);
  }
- function selectDay(day){const week=weeks(),selected=week.days.find(value=>value.day===day);if(!selected||selected.status==='future')return;state.selected=day;document.querySelectorAll('[data-progress-date]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.progressDate===day)));const target=document.querySelector('.progress-selected-day');if(target)target.innerHTML=dayMarkup(selected)}
+ function selectDay(day){const panel=document.getElementById('progress-food-panel'),from=panel?.getBoundingClientRect().height||0;const week=weeks(),selected=week.days.find(value=>value.day===day);if(!selected||selected.status==='future')return;state.selected=day;document.querySelectorAll('[data-progress-date]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.progressDate===day)));const target=document.querySelector('.progress-selected-day');if(target){target.innerHTML=dayMarkup(selected);if(state.open&&panel)animateFood(panel,from,true,false)}}
  function shiftWeek(amount){if(![-1,1].includes(amount))return;const next=ProgressData.shift(weeks().start,amount*7);if(!ProgressData.validDate(next)||next>ProgressData.weekStart(today()))return;state.week=next;state.selected=null;render()}
  function openWeeks(){const week=weeks();sheet(`<div class="progress-picker"><div class="progress-row"><h2>Неделя питания</h2><button class="progress-close" onclick="closeSheet()" aria-label="Закрыть выбор недели">×</button></div><div class="progress-week-nav"><button onclick="ProgressUI.shiftWeek(-1);ProgressUI.openWeeks()" aria-label="Предыдущая неделя">‹</button><span aria-live="polite">${range(week.start)}</span><button onclick="ProgressUI.shiftWeek(1);ProgressUI.openWeeks()" aria-label="Следующая неделя" ${week.start>=ProgressData.weekStart(today())?'disabled':''}>›</button></div><details class="progress-rules"><summary>Как определяется результат дня</summary><p>${foodRules}</p></details><button class="pri" onclick="closeSheet()">Готово</button></div>`);const panel=document.querySelector('#sheet .sh');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Неделя питания')}
 

@@ -35,10 +35,10 @@ body.progress-view #app{padding:16px 18px 110px}
 .progress-period{padding:0;border:0;background:none;color:var(--mut);font:500 12px/1.45 Manrope,system-ui,sans-serif;text-align:right;cursor:pointer}
 .progress-period:hover{text-decoration:underline;text-underline-offset:3px}
 .progress-toggle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--progress-soft);color:var(--acc);font:700 13px/1.3 Manrope,system-ui,sans-serif;cursor:pointer}
-.progress-toggle-label{position:relative;display:grid;align-items:center;min-height:19px;overflow:hidden;text-align:center}
-.progress-toggle-ghost{position:absolute;inset:0;display:grid;align-items:center;pointer-events:none}
-.progress-toggle svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;transition:transform .32s ease}.progress-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
-.progress-collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1);margin-top:-12px}.progress-collapse[data-open="true"]{grid-template-rows:1fr}
+.progress-toggle-label{display:grid;align-items:center;min-height:19px;text-align:center}
+.progress-toggle-icon{display:grid;place-items:center;flex:none;width:16px;height:16px}.progress-toggle-icon>span{grid-area:1/1;display:grid;place-items:center}
+.progress-toggle svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.progress-collapse{height:0;overflow:hidden;margin-top:-12px}
 .progress-collapse-clip{min-height:0;overflow:hidden}.progress-collapse-content{display:grid;gap:14px;padding-top:14px}
 .progress-picker{display:grid;gap:17px}.progress-picker h2{margin:0}
 .progress-week-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;text-align:center;font-size:13px;color:var(--mut)}
@@ -85,6 +85,6 @@ body.progress-view #app{padding:16px 18px 110px}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:2px 2px;font-size:11px;line-height:1.45;font-weight:500;min-height:45px;border-radius:0}.tabs svg{width:20px;height:20px;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}.tabs button.on{background:transparent}.tabs button.on svg{transform:none;animation:none}.tabs button.on::after{display:none}
 body.progress-view .tabs{background:var(--bg)}
 @media(max-width:360px){body.progress-view .brand-header{padding-left:13px;padding-right:13px}body.progress-view #app{padding-left:13px;padding-right:13px}.progress-screen{gap:14px}.progress-counts{gap:7px}.progress-counts b{font-size:21px}.progress-calendar{gap:3px}.progress-screen .card{padding:13px}}
-@media(prefers-reduced-motion:reduce){.progress-collapse,.progress-toggle svg,.progress-screen .fb{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.progress-screen .fb{transition:none!important}}
 
 .progress-workout>.progress-row{flex-wrap:nowrap}.progress-workout>.progress-row h2{min-width:0}
