@@ -13,7 +13,11 @@ const DiaryBackup=(()=>{
  const shape=spec=>v=>{obj(v);const out={};for(const [key,read] of Object.entries(spec))if(v[key]!==undefined)out[key]=read(v[key]);return out};
  const required=(read,keys)=>v=>{const out=read(v);for(const k of keys)if(out[k]===undefined)fail();return out};
  const map=(read,keyRead=text)=>v=>Object.fromEntries(Object.entries(obj(v)).map(([key,value])=>[keyRead(key),read(value)]));
- const macros={k:num,p:num,f:num,c:num},food=required(shape({id,n:text,g:num,m:choice('b','l','d','s'),dishId:id,per100:required(shape(macros),['k','p','f','c']),nutritionOrigin:choice('manual','estimate','usda','off'),nutritionCached:bool,...macros}),['id','n','g','m','k','p','f','c']);
+ const weightGroup=choice('rice','pasta','buckwheat','oats','millet','bulgur','couscous','barley','lentils','chickpeas','kidney','peas','chicken');
+ const weightBasis=required(shape({group:weightGroup,variant:choice('white','brown','wheat','whole','plain','red','split','peeled','breast'),basis:choice('raw','cooked'),method:choice('raw','boiled','baked','braised'),source:choice('explicit','choice','habit')}),['group','variant','basis','method','source']);
+ const confirmations=v=>Array.isArray(v)&&v.length>=1&&v.length<=5&&new Set(v).size===v.length?v.map(id):fail();
+ const weightHabit=required(shape({basis:choice('raw','cooked'),confirmations}),['basis','confirmations']);
+ const macros={k:num,p:num,f:num,c:num},food=required(shape({id,n:text,g:num,m:choice('b','l','d','s'),dishId:id,per100:required(shape(macros),['k','p','f','c']),nutritionOrigin:choice('manual','estimate','usda','off'),nutritionCached:bool,weightBasis,...macros}),['id','n','g','m','k','p','f','c']);
  const savedFood=required(shape({id,n:text,d:text,g:num,aliases:array(text),meals:array(choice('b','l','d','s')),pinned:bool,hidden:bool,custom:bool,mergedInto:id,...macros}),['n','k','p','f','c']);
  const profile=required(shape({sex:choice('m','f'),a:num,h:num,w:num,act:num,goal:choice('lose','gain','abs','keep')}),['sex','a','h','w','act','goal']);
  const goal=required(shape({type:choice('abs','lose','arm','fat'),m:choice('waist','weight','arm','bf'),start:num,target:num,startDate:date}),['type','m','start','target','startDate']);
@@ -30,7 +34,7 @@ const DiaryBackup=(()=>{
   for(const [key,read] of Object.entries(readers))if(input[key]!==undefined)out[key]=read(input[key]);
   if(input.nutrition){
    const row=required(shape({key:text,n:text,aliases:array(text),origin:choice('manual','estimate','usda','off'),source:text,ref:text,checkedAt:num,updatedAt:num,sourceAttemptAt:num,...macros}),['key','n','k','p','f','c','origin','checkedAt','updatedAt']);
-   out.nutrition=required(shape({version:choice(1),rows:array(row),defaults:map(choice('raw','boiled','fried','baked','braised'),choice('chicken','rice','buckwheat','oats'))}),['version','rows'])(input.nutrition);
+   out.nutrition=required(shape({version:choice(1),rows:array(row),defaults:map(choice('raw','boiled','fried','baked','braised'),choice('chicken','rice','buckwheat','oats')),weightHabits:map(weightHabit,weightGroup)}),['version','rows'])(input.nutrition);
   }
   const catalog=new Map(out.foods.filter(food=>food.id).map(food=>[food.id,food])),resolved=new Set();
   for(const food of out.foods){

@@ -271,12 +271,14 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <script src="chat-text.js?v=native3"></script>
 <script src="nutrition.js?v=labels3"></script>
 <script src="nutrition-seed.js?v=nutrition1"></script>
-<script src="nutrition-ui.js?v=foodrules2"></script>
-<link rel="stylesheet" href="nutrition.css?v=nutrition1">
+<script src="food-weight-seed.js?v=weight1"></script>
+<script src="food-weight.js?v=weight1"></script>
+<script src="nutrition-ui.js?v=weight1"></script>
+<link rel="stylesheet" href="nutrition.css?v=weight1">
 <script src="dish-catalog.js?v=nutrition1"></script>
 <script src="my-dishes.js?v=nutrition1"></script>
 <link rel="stylesheet" href="my-dishes.css?v=dishes1">
-<script src="diary-backup.js?v=flex7-1"></script>
+<script src="diary-backup.js?v=weight1"></script>
 <script src="diary-transfer.js"></script>
 <script src="notifications.js"></script>
 <script src="telegram-access.js?v=browser1"></script>
@@ -399,7 +401,7 @@ function freq(m){return DishCatalog.frequent(S,m)}
 function drawFq(){FQ=freq(meal);const list=$('#fq');if(!list)return;list.innerHTML=FQ.length?FQ.map((e,i)=>`<button data-dish="${e.id}" onclick="quick(${i},event)" onpointerdown="MyDishes.press(event,'${e.id}')" onpointerup="MyDishes.release()" onpointercancel="MyDishes.release()" onpointermove="MyDishes.move(event)" oncontextmenu="event.preventDefault();MyDishes.actions('${e.id}')" aria-label="Добавить ${esc(e.n)}. Удерживайте для настройки.">${esc(e.n)}</button>`).join(''):'<small>Блюда появятся после 10 записей. Можно закрепить их в «Моих блюдах».</small>';MyDishes.refreshActions()}
 function pushH(m,k){(S.hist[k]=S.hist[k]||[]).push(m);const history=S.hist[k];if(history.length>40){const active=new Set([...foodJobs.values()].filter(job=>job.key===k&&job.busy).map(job=>job.thread));S.hist[k]=history.filter((message,index)=>index>=history.length-40||active.has(message.thread))}save()}
 function pills(i){return `<div class="pl4">${[['🔥','Калории',i.k,''],['🥩','Белки',i.p,' г'],['🥑','Жиры',i.f,' г'],['🍞','Углеводы',i.c,' г']].map(([e,l,v,u],j)=>`<span style="animation-delay:${j*90}ms"><i>${e}</i><small>${l}</small><b>${v}${u}</b></span>`).join('')}</div>`}
-function resHtml(ids,day,m,lbl){const L=items(day).filter(x=>ids.includes(x.id));return L.map(i=>`<div class="rc"><div class="rt2"><div><b>${esc(i.n)}</b><small>${i.g} г</small></div><button class="x" aria-label="Удалить" onclick="rmE('${i.id}',this)">×</button></div>${pills(i)}</div>`).join('')+(L.length>1?`<small class="ok">Итого: ${L.reduce((a,x)=>a+x.k,0)} ккал</small>`:'')+`<small class="ok">✓ ${lbl||'Добавлено'} · ${MEALS.find(x=>x[0]==m)[1]}</small>`}
+function resHtml(ids,day,m,lbl){const L=items(day).filter(x=>ids.includes(x.id));return L.map(i=>`<div class="rc"><div class="rt2"><div><b>${esc(i.n)}</b><small>${i.g} г</small></div><button class="x" aria-label="Удалить" onclick="rmE('${i.id}',this)">×</button></div>${pills(i)}${i.weightBasis?`<div class="weight-basis"><span>${esc(FoodWeight.label(i.weightBasis))}${i.weightBasis.source==='habit'?' · по привычке':''}</span><button type="button" onclick="NutritionUI.edit('${day}','${i.id}')">Изменить</button></div>`:''}</div>`).join('')+(L.length>1?`<small class="ok">Итого: ${L.reduce((a,x)=>a+x.k,0)} ккал</small>`:'')+`<small class="ok">✓ ${lbl||'Добавлено'} · ${MEALS.find(x=>x[0]==m)[1]}</small>`}
 function msgHtml(m){
  const text=(h,sent=false)=>typeof ChatText==='undefined'?h:ChatText.markup(h,sent);
  if(m.r==='me'){const photo=m.img?`<img class="ph" alt="" src="${m.img}">`:'';return `<div class="bub me">${photo}${m.t?.trim()?text(esc(m.t),true):''}</div>`}
@@ -440,7 +442,7 @@ const cl=(v,m)=>Math.min(m,Math.max(0,+v||0));
 function lastEntry(day,mk){const L=items(day).filter(x=>x.m==mk);return L.length?L.at(-1):null}
 function scaleEntry(e,g){const f=g/e.g;for(const k of ['k','p','f','c'])e[k]=R(e.per100?e.per100[k]*g/100:e[k]*f);e.g=g}
 function localEdit(e,pf,pg,text,day){if(DEL.test(text)){S.log[day]=items(day).filter(x=>x.id!=e.id);save();render();return{ids:[],msg:'Удалено: '+e.n}}scaleEntry(e,Math.max(1,Math.round(pf?e.g*pf:pg)));save();render();return{ids:[e.id],lbl:'Исправлено'}}
-function fromCache(c,pf,pg,text,day,mk,commit=true){const g=Math.max(1,Math.round((pg||c.g)*(pf||1))),id=addEntry({m:mk,n:c.n,g,k:R(c.k*g/100),p:R(c.p*g/100),f:R(c.f*g/100),c:R(c.c*g/100),per100:{k:c.k,p:c.p,f:c.f,c:c.c},nutritionOrigin:c.origin||'estimate',nutritionCached:true,...(c.dishId?{dishId:c.dishId}:{})},text,day,commit);return{ids:[id],lbl:'Добавлено',reply:c.origin==='estimate'?'Приблизительная пищевая ценность.':''}}
+function fromCache(c,pf,pg,text,day,mk,commit=true){const g=Math.max(1,Math.round((pg||c.g)*(pf||1))),id=addEntry({m:mk,n:c.n,g,k:R(c.k*g/100),p:R(c.p*g/100),f:R(c.f*g/100),c:R(c.c*g/100),per100:{k:c.k,p:c.p,f:c.f,c:c.c},nutritionOrigin:c.origin||'estimate',nutritionCached:true,...(c.dishId?{dishId:c.dishId}:{}),...(c.weightBasis?{weightBasis:{...c.weightBasis}}:{})},text,day,commit);return{ids:[id],lbl:'Добавлено',reply:c.origin==='estimate'?'Приблизительная пищевая ценность.':''}}
 function normAct(a){if(!a||typeof a!='object')return null;const T={add_food:'add',edit_food:'edit',delete_food:'delete'},op=a.op||T[a.type]||((a.name||a.n)&&a.type==null?'add':null);if(!op)return null;const r={...a,op};if(op=='add'){const g=+a.grams||+a.g||100;r.name=a.name||a.n;r.grams=g;[['kcal100','kcal'],['protein100','protein'],['fat100','fat'],['carbs100','carbs']].forEach(([p,t])=>{if(r[p]==null&&a[t]!=null)r[p]=(+a[t]||0)/g*100})}return r}
 function foodResponse(raw,day,allowedIds,query){
  const response=JSON.parse(raw.replace(/```json|```/g,'').trim());
@@ -608,18 +610,43 @@ async function runFoodJob(job){
  }
  });
 }
+function completeWeightJob(job,row){
+ if(!foodJobs.has(job.id)||job.busy)return false;
+ const previous=structuredClone({log:S.log,foods:S.foods,dc:S.dc,nutrition:S.nutrition,foodDays:S.foodDays}),notice=structuredClone(job.notice);
+ try{
+  const result=fromCache(row,null,row.g,job.text,job.day,job.meal,false);
+  FoodWeight.confirm(S,items(job.day).find(e=>e.id===result.ids[0]));
+  Object.assign(job.notice,{ids:result.ids,lbl:result.lbl,t:result.reply||''});
+  if(!save())throw Error('save_failed');
+ }catch{
+  Object.assign(S,previous);for(const key of Object.keys(job.notice))delete job.notice[key];Object.assign(job.notice,notice);
+  toast('Не удалось сохранить запись. Дневник и привычка оставлены без изменений.',{type:'warning'});return false;
+ }
+ foodJobs.delete(job.id);refreshFoodView();if($('#am')&&hk()===job.key)loadHist();return true;
+}
 async function retryFood(id){
  const job=foodJobs.get(id);
  if(!job||job.busy)return;
+ if(typeof FoodWeight!=='undefined'&&job.request.mode==='dish'&&!job.photoEvidence){
+  const local=FoodWeight.prepare(S,job.text);
+  if(local.handled){
+   if(local.row)return completeWeightJob(job,local.row);
+   job.notice.t=local.blocked||'Уточните, как взвешен продукт, в карточке ниже.';save();paintFoodJob(job);
+   if(local.blocked)return NutritionUI.block(job.text,local.blocked);
+   if(local.choice)return NutritionUI.resume(job,local.choice);
+  }
+ }
  return runFoodJob(job);
 }
 async function sendFood(){
  if(VOICE){if(VOICE.id==='ai')return voiceSend('ai');return toast('Сначала завершите голосовой ввод.')}
  kbFlush();
- const input=$('#ai');let text=val(input);const file=AF;
+ const input=$('#ai');let text=val(input),weightRow=null;const file=AF;
  if((!text&&!file)||sendFood.b)return;
  if(!file&&typeof Nutrition!=='undefined'){
-  const preparation=Nutrition.prepare(S,text);
+  const local=typeof FoodWeight==='undefined'?{handled:false}:FoodWeight.prepare(S,text),preparation=local.handled?local:Nutrition.prepare(S,text);
+  if(preparation.blocked){NutritionUI.block(text,preparation.blocked);return}
+  weightRow=preparation.row||null;
   if(preparation.choice&&NutritionUI.requestChoice(text,preparation.choice))return;
   text=preparation.text;NutritionUI.cancel();
  }
@@ -638,7 +665,12 @@ async function sendFood(){
  try{
   let result;
   const fraction=parsePortion(text),grams=parseGrams(text),key=normKey(text),correction=CORR.test(text),threadRecords=foodRecords(day,selectedMeal,scope.thread),last=threadRecords.at(-1),threadBusy=[...foodJobs.values()].some(job=>job.busy&&job.key===historyKey&&job.thread===scope.thread);
-  if(!threadBusy&&!photoConversation&&key===''&&threadRecords.length===1&&last&&(fraction||parseGrams(text,true)||DEL.test(text))){
+  if(weightRow){
+   const before=structuredClone(S);result=fromCache(weightRow,null,weightRow.g,text,day,selectedMeal,false);
+   FoodWeight.confirm(S,items(day).find(e=>e.id===result.ids[0]));
+   if(!save()){S=before;throw {code:'reply',text:'Не удалось сохранить запись на устройстве. Освободите место и повторите.'}}
+   render();
+  }else if(!threadBusy&&!photoConversation&&key===''&&threadRecords.length===1&&last&&(fraction||parseGrams(text,true)||DEL.test(text))){
    result=localEdit(last,fraction,parseGrams(text,true),text,day);
   }else if(scope.thread===scope.task&&!photoConversation&&!correction&&typeof Nutrition!=='undefined'&&Nutrition.lookup(S,text)){
    const row=Nutrition.lookup(S,text);result=fromCache(row,fraction,row.g,text,day,selectedMeal);
@@ -779,7 +811,7 @@ function vSet(){const p=S.profile,n=norm(p),fk=['b','l','d','s'],W=S.rem.wc||{fr
  <section class="card" ${KaloriiTelegram.active?'hidden':''}><div class="mh"><h3>Встроенная клавиатура</h3><button class="sw ${OWNKB()?'on':''}" role="switch" aria-checked="${OWNKB()}" aria-label="Встроенная клавиатура" onclick="toggleKb()"></button></div><p class="em">Убирает панель со стрелками над клавиатурой iPhone. Выключите, чтобы вернуть системную клавиатуру.</p></section>
  <section class="card"><div class="mh"><h3>Плавная анимация</h3><button class="sw ${ProgressUI.motionEnabled()?'on':''}" role="switch" aria-checked="${ProgressUI.motionEnabled()}" aria-label="Плавная анимация карточки питания" onclick="ProgressUI.toggleMotion()"></button></div><p class="em">Раскрытие и закрытие календаря питания. Выбор сохраняется на этом устройстве.</p></section>
  <section class="card"><h3>Мои блюда</h3><p class="em">Порции, КБЖУ и приёмы пищи для сохранённых блюд.</p><button class="ghost" onclick="MyDishes.open()">Открыть мои блюда</button></section>
- <section class="card"><h3>Расчёт продуктов</h3><p class="em">Для мяса и круп запоминается выбранный способ взвешивания. Явное уточнение в сообщении всегда важнее.</p><button class="ghost" onclick="NutritionUI.reset()">Сбросить выбор сырого и готового веса</button><p class="em">Справочник: <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0). Проверка обновлений раз в неделю. Данные упаковок: <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. Для неизвестных продуктов и домашних блюд используются приблизительные оценки ИИ. Ручные КБЖУ имеют приоритет.</p></section>
+ <section class="card"><h3>Расчёт продуктов</h3><p class="em">Для каждой группы продуктов привычка веса применяется после пяти одинаковых явных подтверждений подряд. Явное уточнение в сообщении всегда важнее.</p><button class="ghost" onclick="NutritionUI.reset()">Сбросить выбор сырого и готового веса</button><p class="em">Справочник: <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0). Проверка обновлений раз в неделю. Данные упаковок: <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. Для неизвестных продуктов и домашних блюд используются приблизительные оценки ИИ. Ручные КБЖУ имеют приоритет.</p></section>
  <section class="card"><h3>Данные</h3><p class="em">Дневник хранится на этом устройстве. Автоматическая синхронизация с другими устройствами не подключена.</p>${transferButtons()}<button class="ghost" onclick="restoreDiary()">Вернуть данные до переноса</button><button class="ghost" onclick="if(confirm('Удалить весь дневник и профиль?')){NutritionUI.clear();S={profile:null,log:{},water:{},weights:[],custom:null,foods:[],hist:{},goal:null,meas:[],coachMode:'strict',wk:[],wkGoal:3,wkPlanMinutes:45,dc:{},rem:{on:{},t:{},fired:{}},chat:[]};save();render()}">Удалить все данные</button></section>`}
 function wc(k,v){S.rem.wc=S.rem.wc||{from:'09:00',to:'21:00',ev:2};S.rem.wc[k]=v;save()}
 async function setGroup(ks){const on=!ks.some(k=>S.rem.on[k]);if(on&&!KaloriiTelegram.active&&'Notification' in window&&Notification.permission=='default'){try{await Notification.requestPermission()}catch(e){}}ks.forEach(k=>S.rem.on[k]=on);save();render()}

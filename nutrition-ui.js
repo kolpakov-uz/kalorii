@@ -1,5 +1,5 @@
 const NutritionUI=(()=>{
- let initialized=false,timer,busy=false,again=false,generation=0,flight,clearing=false;
+ let initialized=false,timer,busy=false,again=false,generation=0,flight,clearing=false,pending=null;
  function start(){if(!PrivateAccess.allowed)return;if(!S.nutrition){Nutrition.merge(S,NutritionSeed);for(const dish of S.foods||[])if(!dish.hidden)Nutrition.remember(S,dish,'',dish.custom?'manual':'estimate')}if(initialized||clearing)return;initialized=true;schedule(0)}
  function schedule(delay=1500){clearTimeout(timer);timer=setTimeout(sync,delay)}
  async function sync(){
@@ -10,14 +10,41 @@ const NutritionUI=(()=>{
  async function clear(){generation++;clearing=true;clearTimeout(timer);again=false;try{await flight;await callAPI({mode:'nutrition',clear:true})}catch{toast('Данные на устройстве удалены. Не удалось очистить пищевой кэш на сервере — повторите при подключении к интернету.',{type:'warning'})}finally{clearing=false;initialized=false}}
  function requestChoice(text,query){
   const host=document.getElementById('nutrition-choice');if(!host)return false;
+  if(query.group){
+   pending={text,query};host.dataset.text=text;host.hidden=false;
+   host.innerHTML=`<span>${esc(FoodWeight.prompt(query))}</span><div>${query.options.map(([id,label])=>`<button type="button" onclick="NutritionUI.choose('${id}')">${label}</button>`).join('')}<button type="button" onclick="NutritionUI.back()">Вернуться к вводу</button></div><small>Привычка для «${esc(FoodWeight.groups[query.group])}»: ${query.count||0} из 5 одинаковых подтверждений подряд. До выбора еда не записывается.</small>`;
+   return true;
+  }
   const grain=query.family!=='chicken';
   host.hidden=false;host.innerHTML=`<span>Вес до или после приготовления?</span><div>${(grain?[['raw','Сухой продукт'],['boiled','Готовая каша']]:[['raw','Сырое'],['boiled','Варёное'],['fried','Жареное'],['baked','Запечённое'],['braised','Тушёное']]).map(([id,label])=>`<button type="button" onclick="NutritionUI.choose('${id}')">${label}</button>`).join('')}<button type="button" onclick="NutritionUI.back()">Вернуться к вводу</button></div><small>Запомню выбор для ${ {rice:'риса',buckwheat:'гречки',oats:'овсяных хлопьев',chicken:'куриного филе'}[query.family]||'этого продукта'}. Явное уточнение в сообщении всегда важнее.</small>`;
   host.dataset.text=text;return true;
  }
- function cancel(){const host=document.getElementById('nutrition-choice');if(host){host.hidden=true;host.innerHTML=''}}
+ function cancel(){pending=null;const host=document.getElementById('nutrition-choice');if(host){host.hidden=true;host.innerHTML=''}}
+ function block(text,message){const host=document.getElementById('nutrition-choice');if(!host)return;pending=null;host.hidden=false;host.innerHTML=`<span>${esc(message)}</span><div><button type="button" onclick="NutritionUI.back()">Вернуться к вводу</button></div>`}
  function back(){cancel();const input=document.getElementById('ai');if(input){input.focus();kbSync(1);sbtn(input)}}
- function choose(method){const host=document.getElementById('nutrition-choice'),input=document.getElementById('ai');if(!host||!input)return;if(Nutrition.norm(input.textContent)!==Nutrition.norm(host.dataset.text)){cancel();sendFood();return}const text=Nutrition.choose(S,host.dataset.text,method);cancel();input.textContent=text;kbSync(1);save();sendFood()}
- function reset(){Nutrition.store(S).defaults={};save();toast('При следующем вводе мяса или крупы уточню, как указан вес.')}
+ function choose(method){
+  const host=document.getElementById('nutrition-choice'),input=document.getElementById('ai');if(!host||host.hidden||!input)return;
+  if(pending){
+   const task=pending;if(!task.query.options.some(([id])=>id===method))return;
+   if(method==='cooked'){
+    requestChoice(task.text,{...task.query,stage:'method',options:FoodWeight.options(task.query,'cooked')});pending.edit=task.edit;pending.resume=task.resume;return;
+   }
+   if(task.resume){const local=FoodWeight.prepare(S,FoodWeight.choose(task.resume.text,method));if(local.row&&completeWeightJob(task.resume,local.row))cancel();return}
+   if(task.edit){
+    const entry=items(task.edit.day).find(e=>e.id===task.edit.id);if(!entry){cancel();return}
+    const before=structuredClone(S);
+    if(!FoodWeight.change(S,entry,method))return;
+    if(!save()){S=before;toast('Не удалось сохранить изменение. Запись оставлена без изменений.',{type:'warning'});return}
+    cancel();loadHist();return;
+   }
+   if(Nutrition.norm(val(input))!==Nutrition.norm(task.text)){cancel();sendFood();return}
+   const text=FoodWeight.choose(task.text,method);cancel();input.textContent=text;kbSync(1);sendFood();return;
+  }
+  if(Nutrition.norm(val(input))!==Nutrition.norm(host.dataset.text)){cancel();sendFood();return}const text=Nutrition.choose(S,host.dataset.text,method);cancel();input.textContent=text;kbSync(1);save();sendFood();
+ }
+ function edit(day,id){const entry=items(day).find(e=>e.id===id),q=entry?.weightBasis;if(!q)return;requestChoice('',{...q,stage:'basis',count:FoodWeight.count(S,q.group),options:FoodWeight.options(q)});pending.edit={day,id}}
+ function resume(job,query){requestChoice(job.text,query);pending.resume=job}
+ function reset(){const n=Nutrition.store(S);n.defaults={};n.weightHabits={};save();toast('Привычки веса сброшены. Для каждой группы нужны пять одинаковых подтверждений подряд.')}
  function manual(dish){Nutrition.remember(S,dish,'','manual');schedule()}
- return {start,schedule,requestChoice,choose,cancel,back,reset,manual,clear};
+ return {start,schedule,requestChoice,choose,cancel,back,reset,manual,clear,block,edit,resume};
 })();

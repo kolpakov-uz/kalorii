@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:ui": "node scripts/browser/run.mjs"
+    "test:ui": "node scripts/browser/run.mjs",
+    "preview:weight": "node scripts/preview-food-weight.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
