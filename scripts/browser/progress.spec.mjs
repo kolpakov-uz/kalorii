@@ -24,6 +24,9 @@ test('the approved overview has four labeled tabs and independent goal, nutritio
 });
 async function traceFoodMotion(page){return page.evaluate(async()=>{
  const panel=document.getElementById('progress-food-panel'),button=document.querySelector('.progress-toggle'),label=button.querySelector('[data-current-label]'),content=panel.querySelector('.progress-collapse-content'),training=document.querySelector('[aria-label="Тренировки за неделю"]'),down=button.querySelector('[data-food-down]'),up=button.querySelector('[data-food-up]');
+ // The screen's staggered section entrance changes this card's transform.
+ // Finish that independent motion before measuring displacement from the panel.
+ await Promise.all(training.getAnimations().filter(animation=>animation.effect.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})));
  const start=performance.now(),base=training.getBoundingClientRect().top,frames=[];button.click();const timing=panel.getAnimations()[0].effect.getTiming(),contentTiming=content.getAnimations()[0].effect.getTiming(),iconTimings=[down,up].map(el=>el.getAnimations()[0].effect.getTiming().duration);
  await new Promise(resolve=>{function tick(now){frames.push({ms:now-start,h:panel.getBoundingClientRect().height,training:training.getBoundingClientRect().top,text:label.textContent,labelX:label.getBoundingClientRect().x,labelWidth:label.getBoundingClientRect().width,labelAnimations:label.getAnimations().length,down:+getComputedStyle(down).opacity,up:+getComputedStyle(up).opacity,transform:getComputedStyle(button.querySelector('.progress-toggle-icon')).transform,same:panel===document.getElementById('progress-food-panel')});if(now-start<520)requestAnimationFrame(tick);else resolve()}requestAnimationFrame(tick)});
  return {frames,base,duration:timing.duration,easing:timing.easing,contentDuration:contentTiming.duration,iconTimings};
