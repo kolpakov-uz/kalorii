@@ -71,7 +71,7 @@ test('unverified potato pair is blocked; the existing exact raw product still wo
 });
 test('a failed local save cannot learn a habit or leave a phantom food entry',async({page})=>{
  const ai=await open(page);await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key===KEY)throw Error('synthetic storage full');return original.call(this,key,value)}});
- await send(page,'рис сырой 150 г');await expect(page.locator('#am')).toContainText('Не удалось сохранить запись');expect(await rows(page)).toHaveLength(0);expect(await page.evaluate(()=>FoodWeight.count(S,'rice'))).toBe(0);expect(ai).toEqual([]);
+ await send(page,'рис сырой 150 г');await page.evaluate(()=>loadHist());await expect(page.locator('#am')).toContainText('Не удалось сохранить запись');expect(await rows(page)).toHaveLength(0);expect(await page.evaluate(()=>FoodWeight.count(S,'rice'))).toBe(0);expect(ai).toEqual([]);
 });
 test('repeated change activation never sends an unrelated draft or creates a duplicate',async({page})=>{
  const ai=await open(page);await send(page,'рис сырой 150 г');await expect.poll(async()=>(await rows(page)).length).toBe(1);await page.locator('#ai').fill('Макароны 200 г');await page.locator('.weight-basis button').click();

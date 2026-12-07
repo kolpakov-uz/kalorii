@@ -699,7 +699,10 @@ async function sendFood(){
   }else{pushH({r:'ai',t:result.msg,task:scope.task,thread:scope.thread},historyKey);bubble.textContent=result.msg}
  }catch(error){
   await sleep(Math.max(0,900-(Date.now()-started)));stop();
-  if(error.code==='reply')pushH({r:'ai',t:error.text},historyKey);
+  if(error.code==='reply'){
+   pushH({r:'ai',t:error.text,task:scope.task,thread:scope.thread},historyKey);
+   if($('#am')&&hk()===historyKey)loadHist();
+  }
   bubble.textContent=error.code==='reply'?error.text:error.code==='na'?'Для фото нужно подключить ИИ.':error.code==='nb'?'ИИ не подключён, и такого продукта нет в базе.':file?'Фотографию не удалось прочитать. Выберите снимок ещё раз.':FoodRequest.message(error);
  }finally{
   if(sendFood.b===scope.task)sendFood.b=0;
