@@ -2,6 +2,7 @@ const number = {type:'number',minimum:0};
 const string = {type:'string'};
 const foodFields = {
   name:string,
+  inputText:{type:'string',description:'Дословный фрагмент текущего сообщения с этим продуктом и весом, без придуманных уточнений.'},
   grams:{type:'number',exclusiveMinimum:0},
   kcal100:number,
   protein100:number,

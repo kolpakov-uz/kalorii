@@ -73,14 +73,8 @@ globalThis.FoodWeight=(()=>{
   const manual=Nutrition.lookup(state,`${row.n} ${q.g} г`);
   return {...row,...(manual?.origin==='manual'?manual:{}),g:q.g,origin:manual?.origin==='manual'?'manual':'usda',source:'USDA FoodData Central',ref:String(row.fdcId),weightBasis:{group:q.group,variant:q.variant,basis:row.basis,method:row.method,source}};
  }
- function prepare(state,text){
-  const q=inspect(text);if(!q){
-   const s=norm(text);
-   // Compound ready dishes remain AI estimates. Several separately weighed
-   // ingredients need individual states; do not guess them as one product.
-   if(classify(text)&&/\d+(?:\.\d+)?\s*(?:кг|грамм\p{L}*|гр|г)(?= |$)/u.test(s)&&!/(?:^| )(?:с|со|исправ\p{L}*|измени\p{L}*|удали\p{L}*|убери|пересчитай)(?= |$)/u.test(s))return {handled:true,text,blocked:'Для этого запроса нужно уточнить продукты отдельно. Отправьте каждый взвешенный продукт отдельным сообщением и укажите сырой или готовый вес.'};
-   return {handled:false,text};
-  }
+ function prepare(state,text,query){
+  const q=query||inspect(text);if(!q)return {handled:false,text};
   if(q.unsupported)return {handled:true,text,blocked:'Для этой разновидности нет проверенной пары значений. Уточните продукт или укажите КБЖУ с упаковки — подставлять другой продукт не буду.'};
   if(q.group==='potato')return q.basis==='raw'&&!q.conflict?{handled:false,text}:{handled:true,text,blocked:'Для картофеля пара сырого и готового продукта одного вида не подтверждена. Укажите сырой очищенный продукт или КБЖУ готового с упаковки — подставлять другую разновидность не буду.'};
   if(!reference().some(r=>r.group===q.group&&r.variant===q.variant))return {handled:true,text,blocked:'Справочник продукта не загрузился. Сохраните текст и перезагрузите приложение — подставлять непроверенные значения не буду.'};
@@ -96,6 +90,38 @@ globalThis.FoodWeight=(()=>{
   return {handled:true,text,row,context:row.weightBasis};
  }
  function choose(text,method){const q=inspect(text),base=q&&reference().find(r=>r.group===q.group&&r.variant===q.variant);return (base?base.n.split(' — ')[0]+' '+q.g+' г':text)+' ('+({raw:'вес до приготовления',boiled:'вес после варки',cooked:'готовый вес',baked:'запечённое',braised:'тушёное'}[method]||method)+')'}
+ // This shortcut accepts only a complete list of independently weighed,
+ // supported products. Everything else goes to the semantic AI parser.
+ function batch(state,text){
+  const parts=text.split(/,\s*(?:и\s+)?|;\s*|\n+|\s+и\s+/iu).map(x=>x.trim()).filter(Boolean);
+  if(parts.length<2||parts.length>8)return {handled:false,text};
+  const items=parts.map(part=>({text:part,...prepare(state,part)}));
+  if(items.some(x=>!x.handled))return {handled:false,text};
+  return {handled:true,text,items};
+ }
+ // AI extracts names and amounts; only a literal, matching user fragment can
+ // confirm a weight habit. A model-added "boiled" never counts as confirmation.
+ function actions(state,text,source){
+  const items=source.map(action=>{
+   if(action.op!=='add'||action.label)return {action};
+   const q=inspect(`${action.name} ${action.grams} г`);
+   if(!q||q.unsupported||q.group==='potato')return {action};
+   const candidates=[action.inputText,text,...text.split(/,\s*(?:и\s+)?|;\s*|\n+|\s+и\s+/iu)].filter(x=>typeof x==='string'&&x.trim()&&norm(text).includes(norm(x)));
+   const literal=candidates.map(fragment=>({fragment,q:inspect(fragment)})).find(({fragment,q:x})=>x&&(!x.unsupported||fragment===action.inputText)&&x.group===q.group&&x.g===Number(action.grams))?.q;
+   if(literal?.unsupported)return {action:{...action,name:literal.n}};
+   const explicit=literal;
+   const overall=stateOf(text);
+   const query=explicit||{...q,basis:'',method:'',excluded:[],conflict:!!(overall.basis||overall.conflict||overall.excluded.length)};
+   return {action,text:`${action.name} ${action.grams} г`,...prepare(state,text,query)};
+  });
+  return {handled:true,text,items};
+ }
+ function select(state,item,method){
+  if(!item.choice?.options.some(([id])=>id===method))return false;
+  if(method==='cooked'){item.choice={...item.choice,stage:'method',options:options(item.choice,'cooked')};return true}
+  const row=resolve(state,item.choice,method,'choice');if(!row)return false;
+  item.row=row;delete item.choice;return true;
+ }
  function confirm(state,entry){
   const b=entry.weightBasis;if(!b||b.source==='habit'||!groups[b.group]||!entry.id)return;
   const habits=db(state),old=habit(state,b.group),same=old?.basis===b.basis;
@@ -111,5 +137,5 @@ globalThis.FoodWeight=(()=>{
   for(const field of ['k','p','f','c'])entry[field]=Math.round(row[field]*entry.g/100);
   entry.nutritionOrigin=row.origin;entry.nutritionCached=true;entry.weightBasis=row.weightBasis;delete entry.dishId;confirm(state,entry);return true;
  }
- return {groups,classify,stateOf,inspect,prepare,choose,resolve,confirm,count,habit,label,change,options,prompt};
+ return {groups,classify,stateOf,inspect,prepare,batch,actions,select,choose,resolve,confirm,count,habit,label,change,options,prompt};
 })();

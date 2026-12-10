@@ -1,6 +1,6 @@
 import {foodText,coachText} from './ai-errors.js';
 import {fastPhotoInstruction} from './food.js';
-// Optional free-plan reserve. The API key exists only in Worker secrets.
+// Keys stay in Worker secrets. Provider selection never changes diary data.
 const cooling=new Map();
 const hasImage=body=>(body.contents||[]).some(t=>(t.parts||[]).some(p=>p.inlineData?.mimeType?.startsWith('image/')));
 export function groqMessages(body,mode){
@@ -13,11 +13,15 @@ export function groqMessages(body,mode){
  }
  return messages;
 }
+export function textModel(body){
+ const text=(body.contents?.at(-1)?.parts||[]).map(p=>p.text||'').join('\n').split('ТЕКУЩЕЕ СООБЩЕНИЕ: ').at(-1);
+ return text.length>400||/(?:исправ|пересчитай|вместо|не .* а |половин|треть)/i.test(text)?'openai/gpt-oss-120b':'openai/gpt-oss-20b';
+}
 export async function groqContent(env,body,mode,signal){
  const image=hasImage(body);
  // Current image models on Groq are preview; enable only after an explicit
  // account/model check. Text reserve uses a production model by default.
- const model=image?env.GROQ_VISION_MODEL:'openai/gpt-oss-20b';
+ const model=image?env.GROQ_VISION_MODEL:textModel(body);
  if(!env.GROQ_API_KEY||!model||mode==='transcribe'||(cooling.get(model)||0)>Date.now())return null;
  try{
   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.GROQ_API_KEY},signal,body:JSON.stringify({model,messages:groqMessages(body,mode),response_format:{type:'json_object'},max_completion_tokens:2200,reasoning_effort:image?'none':'low',temperature:0})});
@@ -29,17 +33,21 @@ export async function groqContent(env,body,mode,signal){
   return Response.json(data);
  }catch{return null}
 }
-// Gemini starts first. A slow or failing request gets an independent reserve;
-// only a fully validated answer can win. No diary writes happen in either call.
+// Text starts on Groq; photos start on Gemini. A delayed independent reserve
+// covers slow/failing calls without doubling every healthy request.
 export async function withReserve(env,body,mode,primary){
  if(!env.GROQ_API_KEY||mode==='transcribe')return primary();
- const abort=new AbortController(),mainAbort=new AbortController();let start,timer,deadline,settled=false,mainDone=false,reserveDone=false,mainResult;
+ const abort=new AbortController(),mainAbort=new AbortController();let start,timer,deadline,settled=false,mainDone=false,reserveDone=false,mainResult,reserveResult;
  return new Promise(resolve=>{
   const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(deadline);abort.abort();mainAbort.abort();resolve(value)};
-  const reserve=()=>{if(start||settled)return;start=true;deadline=setTimeout(()=>{abort.abort();reserveDone=true;if(mainDone)finish(mainResult)},10000);groqContent(env,body,mode,abort.signal).then(value=>{reserveDone=true;if(value?.ok)finish(value);else if(mainDone)finish(mainResult)})};
-  // A photo has no local text lookup: start its independent vision reserve
-  // immediately. Gemini remains available and either validated answer can win.
-  timer=setTimeout(reserve,env.GROQ_VISION_MODEL&&hasImage(body)?0:700);
-  Promise.resolve().then(()=>primary(mainAbort.signal)).catch(()=>Response.json({error:{code:'unavailable'}},{status:503})).then(value=>{mainDone=true;mainResult=value;if(value.ok)finish(value);else{reserve();if(reserveDone)finish(value)}});
+  const photo=hasImage(body),failure=()=>Response.json({error:{code:'unavailable'}},{status:503});
+  const gemini=signal=>Promise.resolve().then(()=>primary(signal)).catch(failure);
+  const reserve=()=>{if(start||settled)return;start=true;
+   if(photo)deadline=setTimeout(()=>{abort.abort();reserveDone=true;if(mainDone)finish(mainResult)},7000);
+   (photo?groqContent(env,body,mode,abort.signal):gemini(abort.signal)).then(value=>{reserveDone=true;reserveResult=value;if(value?.ok)finish(value);else if(mainDone)finish(photo?mainResult||failure():reserveResult||mainResult||failure())});
+  };
+  timer=setTimeout(reserve,1500);
+  if(!photo)deadline=setTimeout(()=>{mainAbort.abort();mainDone=true;mainResult=failure();reserve();if(reserveDone)finish(reserveResult||mainResult)},7000);
+  (photo?gemini(mainAbort.signal):groqContent(env,body,mode,mainAbort.signal)).then(value=>{mainDone=true;mainResult=value||failure();if(value?.ok)finish(value);else{reserve();if(reserveDone)finish(photo?mainResult:reserveResult||mainResult)}});
  });
 }

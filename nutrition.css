@@ -1,8 +1,13 @@
 .nutrition-choice{padding:12px 14px;margin:4px 0 8px;border:1px solid var(--line);border-radius:18px;background:var(--card);font-size:14px}
 .nutrition-choice[hidden]{display:none}
+.nutrition-choice{max-height:45dvh;overflow-y:auto;flex-shrink:0;overscroll-behavior:contain}
 .nutrition-choice>div{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
 .nutrition-choice button{border:1px solid var(--line);border-radius:20px;padding:9px 12px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
 .nutrition-choice button:active{border-color:var(--acc)}
 .nutrition-choice small{display:block;color:var(--mut);font-size:12px;line-height:1.4}
 .weight-basis{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:var(--mut)}
 .weight-basis button{background:transparent;border:0;color:var(--acc);font:inherit;padding:8px 0 8px 8px;cursor:pointer}
+#nutrition-choice .weight-item{display:block;padding:12px 0;border-bottom:1px solid var(--line,#ffffff18)}
+#nutrition-choice .weight-item strong,#nutrition-choice .weight-item small{display:block}
+#nutrition-choice .weight-item button{margin-top:6px}
+#nutrition-choice button:disabled{opacity:.4;pointer-events:none}

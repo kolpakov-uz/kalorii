@@ -97,7 +97,8 @@ async function saveCooldown(storage, sharedKey, modeKey, response, failure, star
 }
 
 export async function generateContent(env, body, mode, requestId='',signal) {
-  const models = [...new Set([env.MODEL || 'gemini-3.5-flash-lite', ...String(env.MODEL_FALLBACKS || '').split(',')].map(model=>model.trim()).filter(Boolean))];
+  const fast=mode==='dish'||mode==='photo'?String(env.FOOD_MODELS||'').split(','):[];
+  const models = [...new Set([...fast,env.MODEL || 'gemini-3.5-flash-lite', ...String(env.MODEL_FALLBACKS || '').split(',')].map(model=>model.trim()).filter(Boolean))];
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.GEMINI_KEY || ''));
   const scope = [...new Uint8Array(digest)].slice(0,12).map(byte=>byte.toString(16).padStart(2,'0')).join('');
   const failures = [];

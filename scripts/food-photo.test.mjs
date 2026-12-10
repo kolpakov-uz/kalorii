@@ -53,6 +53,9 @@ const pictures=body=>body.contents.flatMap(turn=>turn.parts.filter(part=>part.in
 
 const cheeseLabel={basisGrams:100,energy:930,energyUnit:'kJ',protein:5,fat:22.5,carbs:.5};
 const labeledCheese={actions:[{op:'add',name:'Кремчиз',grams:40,kcal100:930,protein100:5,fat100:22.5,carbs100:.5,label:cheeseLabel}],reply:'По этикетке'};
+test('a model cannot inject a local weight-row override to bypass nutritional validation',async()=>{
+ const x=setup({},true);x.reply({actions:[{op:'add',name:'Банан',grams:100,kcal100:97,protein100:1,fat100:.3,carbs100:23,weightRow:{n:'Подмена',g:200,k:900,p:0,f:0,c:0}}],reply:'Приблизительная пищевая ценность'});await x.send('Банан 100 г');assert.equal(x.entries().length,1);assert.equal(x.entries()[0].n,'Банан');assert.equal(x.entries()[0].k,97);
+});
 test('the truffle cream cheese photo label produces 92 kcal for 40 g without asserting unseen carbohydrate facts',async()=>{
  const x=setup({},true),label={basisGrams:100,energy:230,energyUnit:'kcal',protein:5.8,fat:22.5};
  x.reply({actions:[{op:'add',name:'Кремчиз с трюфелем',grams:40,kcal100:930,protein100:6,fat100:65,carbs100:1.1,label}],reply:'Углеводы оценены приблизительно'});await x.send('40 гр',true);
@@ -243,7 +246,7 @@ test('photo plus 50 grams sends the original image and saves calories and macros
   assert.equal(x.requests.length,1);assert.equal(x.requests[0].mode,'photo');assert.equal(x.requests[0].image,fullImage);
   assert.equal(x.entries().length,1);
   const {g,k,p,f,c,m}=x.entries()[0];assert.deepEqual({g,k,p,f,c,m},{g:50,k:230,p:3,f:11,c:30,m:'b'});
-  const body=foodRequest(x.requests[0]);assert.equal(pictures(body)[0].data,fullImage);assert.match(body.systemInstruction.parts[0].text,/Никогда не проси пользователя сообщить калории/);assert.match(body.systemInstruction.parts[0].text,/КБЖУ оценены по фото/);
+  const body=foodRequest(x.requests[0]);assert.equal(pictures(body)[0].data,fullImage);assert.match(body.systemInstruction.parts[0].text,/не проси калории, КБЖУ/);assert.match(body.systemInstruction.parts[0].text,/Примерная оценка по фото/);
 });
 
 test('temporary failure keeps the same photo and meal, shows continued processing and writes exactly once',async()=>{

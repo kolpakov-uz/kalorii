@@ -27,16 +27,15 @@ test('food identity context carries saved IDs and aliases while preserving the n
   assert.deepEqual(catalogFrom(request),knownDishes);
   assert.ok(currentText(request).endsWith('ТЕКУЩЕЕ СООБЩЕНИЕ: '+input.text));
   const instructions=request.systemInstruction.parts[0].text;
-  assert.match(instructions,/словоформы.*опечатки/);
-  assert.match(instructions,/foodId.*id из списка/);
-  assert.match(instructions,/творог 1% и 5%/);
-  assert.match(instructions,/способ приготовления, марку и жирность/);
-  assert.match(instructions,/при сомнении пропусти foodId/);
+  assert.match(instructions,/опечатки\/словоформы/);
+  assert.match(instructions,/foodId.*id того же блюда/);
+  assert.match(instructions,/не смешивай марки, жирность и приготовление/);
+  assert.match(instructions,/Сохрани марку, жирность, состав и явный способ приготовления/);
 });
 
 test('long diary context cannot truncate the separate saved-dish identities',()=>{
   const request=foodRequest({...input,context:'x'.repeat(5000)});
-  assert.equal(currentText(request).match(/x+/)[0].length,3500);
+  assert.equal(currentText(request).match(/x+/)[0].length,2000);
   assert.deepEqual(catalogFrom(request),knownDishes);
 });
 
@@ -53,7 +52,7 @@ test('legacy clients and malformed catalog values keep normal food calculation a
 test('catalog metadata has bounded item, name and alias sizes and remains quoted data',()=>{
   const dishes=Array.from({length:120},(_,index)=>({id:'dish-'+index,n:'К'.repeat(100),aliases:[null,42,'А'.repeat(120),'Б'.repeat(120),'В'.repeat(120),'Г'.repeat(120)]}));
   const catalog=catalogFrom(foodRequest({...input,knownDishes:dishes}));
-  assert.equal(catalog.length,100);
+  assert.equal(catalog.length,8);
   assert.ok(catalog.every(dish=>dish.n.length===60&&dish.aliases.length===3&&dish.aliases.every(alias=>alias.length===80)));
   const unusual={id:'quoted',n:'Каша "утренняя"',aliases:['Каша\nс молоком']};
   assert.deepEqual(catalogFrom(foodRequest({...input,knownDishes:[unusual]})),[unusual]);

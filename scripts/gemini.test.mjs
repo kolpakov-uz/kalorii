@@ -89,7 +89,7 @@ test('the authenticated API forwards task scope and rejects malformed task ident
   assert.equal(calls.length,5);
 });
 
-test('production configuration starts with Hydrogen and stops after the first successful model',async t=>{
+test('legacy model configuration remains unchanged for callers without a food-specific chain',async t=>{
   const config = JSON.parse(fs.readFileSync(new URL('../worker/wrangler.jsonc',import.meta.url),'utf8'));
   assert.equal(config.vars.MODEL,primary);
   assert.equal(config.vars.MODEL_FALLBACKS,secondary+','+finalModel);
@@ -107,6 +107,15 @@ test('production configuration starts with Hydrogen and stops after the first su
   assert.equal(calls[0].body.generationConfig.maxOutputTokens,8192);
   assert.equal(body.generationConfig.temperature,0);
   assert.equal(body.generationConfig.maxOutputTokens,1600);
+});
+
+test('production food chain starts with Flash-Lite and falls through once per model',async t=>{
+ const config=JSON.parse(fs.readFileSync(new URL('../worker/wrangler.jsonc',import.meta.url),'utf8')),x=fixture();Object.assign(x.env,config.vars);
+ assert.equal(x.env.FOOD_MODELS,'gemini-3.5-flash-lite,gemini-3.8-flash');
+ const calls=backend(t,({model})=>model===primary?success():quota());
+ assert.equal((await generateContent(x.env,body,'photo')).status,200);assert.deepEqual(calls.map(c=>c.model),[finalModel,secondary,primary]);
+ assert.equal(calls[0].body.generationConfig.maxOutputTokens,1600);assert.ok(!calls[0].body.generationConfig.thinkingConfig);
+ assert.equal((await generateContent(x.env,body,'dish')).status,200);assert.equal(calls.at(-1).model,primary);assert.equal(calls.length,4);
 });
 
 test('daily quotas move through all three models and are shared across subsequent request modes',async t=>{

@@ -41,8 +41,9 @@ test('negations and conflicting states never supply a guessed opposite',()=>{
  assert.ok(F.prepare(s,F.choose('рис не сухой 100 г','boiled')).row,'a real choice overrides negated text');
  assert.ok(!F.prepare(s,'рис не после варки варёный 100 г').row);
  assert.ok(F.prepare(s,'рис готовый не варёный 100 г').blocked);
- assert.ok(F.prepare(s,'рис сырой и готовый 100 г').blocked);
- assert.ok(F.prepare(s,'рис 100 г и куриное филе 200 г').blocked);
+ assert.equal(F.prepare(s,'рис сырой и готовый 100 г').handled,false);
+ assert.equal(F.prepare(s,'рис 100 г и куриное филе 200 г').handled,false);
+ assert.equal(F.batch(s,'рис 100 г и куриное филе 200 г').items.length,2);
 });
 test('whole grain, brown rice and cooking methods stay distinct',()=>{
  const {FoodWeight:F}=load();
@@ -70,6 +71,29 @@ test('every seed row has source identity, all four real nutrient values and a sa
 test('missing reference file fails safely before any choice or inferred calculation',()=>{
  const c=vm.createContext({});for(const file of ['nutrition.js','food-weight.js'])vm.runInContext(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),c);
  assert.match(c.FoodWeight.prepare({},'рис 150 г').blocked,/не загрузился/);assert.match(c.FoodWeight.prepare({},'рис варёный 150 г').blocked,/не загрузился/);
+});
+test('mixed input keeps choices per item and commits no habit until actual entries exist',()=>{
+ const {FoodWeight:F}=load(),s={},plan=F.batch(s,'Куриная грудка 200 гр, и рис 200 гр');assert.equal(plan.items.length,2);assert.ok(plan.items.every(x=>x.choice));assert.equal(F.count(s,'rice'),0);
+ assert.ok(F.select(s,plan.items[0],'cooked'));assert.equal(plan.items[0].choice.stage,'method');assert.ok(F.select(s,plan.items[0],'baked'));assert.ok(F.select(s,plan.items[1],'boiled'));assert.equal(plan.items[0].row.k,165);assert.equal(plan.items[1].row.k,130);assert.equal(F.count(s,'chicken'),0);
+ assert.equal(F.batch(s,'рис 150 г и греческий йогурт 50 г').handled,false);
+});
+test('AI parsing uses verified pairs and literal evidence, never its invented preparation',()=>{
+ const {FoodWeight:F}=load(),s={},add=(name,inputText)=>({op:'add',name,grams:200,kcal100:999,protein100:0,fat100:0,carbs100:0,inputText});
+ const plan=F.actions(s,'На обед куриная грудка 200 г и рис 200 г',[add('Куриная грудка запечённая','куриная грудка 200 г'),add('Рис варёный','рис 200 г')]);assert.ok(plan.items.every(x=>x.choice));
+ const explicit=F.actions(s,'Куриная грудка запечённая 200 г, и рис варёный 200 г',[add('Куриная грудка запечённая','Куриная грудка запечённая 200 г'),add('Рис варёный','рис варёный 200 г')]);assert.equal(explicit.items[0].row.k,165);assert.equal(explicit.items[1].row.k,130);assert.equal(explicit.items[1].row.weightBasis.source,'explicit');assert.equal(F.count(s,'rice'),0);
+ const falseQuote=F.actions(s,'рис 200 г',[add('Рис варёный','рис варёный 200 г')]);assert.ok(falseQuote.items[0].choice);
+});
+test('an unmatched negative fragment cannot silently use an old habit',()=>{
+ const {FoodWeight:F}=load(),s={};for(let i=0;i<5;i++)entry(F,s,'рис сухой 100 г','r'+i);
+ const plan=F.actions(s,'я точно взвесил не сухой рис, всего 200 г',[{op:'add',name:'Рис',grams:200,inputText:'придуманный фрагмент'}]);assert.ok(plan.items[0].choice);
+});
+test('literal variety and brand beat a generic AI product name in a mixed request',()=>{
+ const {FoodWeight:F}=load(),make=inputText=>({op:'add',name:'Рис варёный',grams:200,inputText});
+ const brown=F.actions({},'рис бурый варёный 200 г и йогурт',[make('рис бурый варёный 200 г')]).items[0];assert.equal(brown.row.variant,'brown');assert.equal(brown.row.k,123);
+ const brand=F.actions({},'рис Мистраль 200 г и йогурт',[make('рис Мистраль 200 г')]).items[0];assert.ok(!brand.row&&!brand.choice);assert.match(brand.action.name,/мистраль/i);
+});
+test('manual recipes, dairy and brands in an AI batch are not replaced with generic weight pairs',()=>{
+ const {FoodWeight:F}=load();for(const name of ['Домашние хачапури','Греческий йогурт 5%','Макароны Barilla']){const item=F.actions({},name+' 100 г',[{op:'add',name,grams:100}]).items[0];assert.ok(!item.row&&!item.choice)}
 });
 test('backup roundtrip preserves entry basis and streak; old backups do not learn old defaults',()=>{
  const {FoodWeight:F,DiaryBackup:B}=load(),s={log:{'2026-12-01':[]}};

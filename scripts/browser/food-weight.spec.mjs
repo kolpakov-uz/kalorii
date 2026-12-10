@@ -1,13 +1,13 @@
 import {test,expect} from '@playwright/test';
 const samples={rice:'рис',pasta:'макароны из твердых сортов пшеницы',buckwheat:'гречка',oats:'овсяные хлопья',millet:'пшено',bulgur:'булгур',couscous:'кускус',barley:'перловая крупа',lentils:'чечевица',chickpeas:'нут',kidney:'красная фасоль',peas:'колотый горох',chicken:'куриное филе'};
-async function open(page){
+async function open(page,answer){
  const ai=[];
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.hostname==='127.0.0.1')return route.continue();
   if(url.hostname==='kalorii-ai.crytime04.workers.dev'){
    const data=route.request().postDataJSON();
    if(!['access','nutrition'].includes(data.mode))ai.push(data.mode);
-   return route.fulfill({json:data.mode==='access'?{allowed:true}:data.mode==='nutrition'?{text:'{"rows":[]}'}:{text:'{"actions":[],"reply":"Локальный тест: ИИ отключён"}'}});
+   return route.fulfill({json:data.mode==='access'?{allowed:true}:data.mode==='nutrition'?{text:'{"rows":[]}'}:{text:JSON.stringify(answer||{actions:[],reply:'Локальный тест: ИИ отключён'})}});
   }
   return route.fulfill({body:'',contentType:'text/javascript'});
  });
@@ -62,12 +62,34 @@ test('receipt, change control and question fit narrow phones',async({page},info)
  await page.screenshot({path:'.wrangler/weight-question-'+info.project.name+'.png',animations:'disabled'});await choose(page,'После варки');await expect(page.locator('.weight-basis')).toContainText('После варки');expect((await rows(page))[0].k).toBe(474);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await expect.poll(()=>page.locator('.pl4 span').evaluateAll(es=>es.map(el=>+getComputedStyle(el).opacity))).toEqual([1,1,1,1]);await page.screenshot({path:'.wrangler/weight-receipt-'+info.project.name+'.png',animations:'disabled'});
 });
-test('several ambiguous ingredients are stopped locally without guesses or retries',async({page})=>{
- const ai=await open(page);await send(page,'рис 150 г и куриное филе 200 г');await expect(page.locator('#nutrition-choice')).toContainText('каждый взвешенный продукт');expect(await rows(page)).toHaveLength(0);expect(ai).toEqual([]);
+test('several ingredients use one card and are saved together without any AI retry',async({page})=>{
+ const ai=await open(page);await send(page,'Куриная грудка 200 гр, и рис 200 гр');await expect(page.locator('#nutrition-choice')).toContainText('Уточним вес продуктов');expect(await rows(page)).toHaveLength(0);
+ const parts=page.locator('#nutrition-choice .weight-item');await parts.nth(0).getByRole('button',{name:'Готовый вес',exact:true}).click();await parts.nth(0).getByRole('button',{name:'Запечённое',exact:true}).click();await parts.nth(1).getByRole('button',{name:'После варки',exact:true}).click();expect(await rows(page)).toHaveLength(0);
+ await choose(page,'Продолжить');await expect.poll(async()=>(await rows(page)).length).toBe(2);expect((await rows(page)).map(x=>x.k)).toEqual([330,260]);expect(ai).toEqual([]);await expect(page.locator('#am')).not.toContainText('Сервис пока занят');
 });
 test('unverified potato pair is blocked; the existing exact raw product still works offline',async({page})=>{
  const ai=await open(page);await send(page,'картофель 150 г');await expect(page.locator('#nutrition-choice')).toContainText('не подтверждена');expect(await rows(page)).toHaveLength(0);
  await send(page,'картофель сырой без кожуры 150 г');await expect.poll(async()=>(await rows(page)).length).toBe(1);expect((await rows(page))[0].k).toBe(122);expect(await page.evaluate(()=>FoodWeight.count(S,'potato'))).toBe(0);expect(ai).toEqual([]);
+});
+test('AI parses a mixed sentence once, then all weight choices resolve without another network call',async({page})=>{
+ const add=(name,grams,inputText,k,p,f,c)=>({op:'add',name,grams,inputText,kcal100:k,protein100:p,fat100:f,carbs100:c});
+ const ai=await open(page,{actions:[add('Куриная грудка запечённая',200,'куриную грудку 200 г',165,31,3.6,0),add('Рис варёный',200,'рис 200 г',130,2.7,.3,28),add('Греческий йогурт',50,'греческий йогурт 50 г',70,8,2,4)],reply:'Приблизительная пищевая ценность'});
+ await send(page,'Я съел куриную грудку 200 г, рис 200 г и греческий йогурт 50 г');await expect(page.locator('#nutrition-choice')).toContainText('Уточним вес продуктов');expect(await rows(page)).toHaveLength(0);expect(ai).toEqual(['dish']);
+ const parts=page.locator('#nutrition-choice .weight-item');expect(await parts.count()).toBe(3);await parts.nth(0).getByRole('button',{name:'Сырой вес',exact:true}).click();await parts.nth(1).getByRole('button',{name:'После варки',exact:true}).click();await choose(page,'Продолжить');
+ await expect.poll(async()=>(await rows(page)).length).toBe(3);expect(ai).toEqual(['dish']);expect((await rows(page)).map(x=>x.k)).toEqual([240,260,35]);expect(await page.evaluate(()=>FoodWeight.count(S,'chicken'))).toBe(1);expect(await page.evaluate(()=>FoodWeight.count(S,'rice'))).toBe(1);expect(await page.locator('.food-retry').count()).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.wrangler/combined-food-receipt.png',animations:'disabled'});
+});
+test('cancelling a combined local choice preserves multiline input and learns nothing',async({page})=>{
+ const ai=await open(page),text='Куриная грудка 200 гр,\nи рис 200 гр';await send(page,text);await choose(page,'Вернуться к вводу');expect(await page.locator('#ai').evaluate(el=>ChatText.value(el))).toBe(text);expect(await rows(page)).toHaveLength(0);expect(await page.evaluate(()=>Object.keys(S.nutrition.weightHabits||{}))).toEqual([]);expect(ai).toEqual([]);
+});
+const mixedAnswer={actions:[{op:'add',name:'Рис варёный',grams:150,inputText:'рис 150 г',kcal100:130,protein100:2.7,fat100:.3,carbs100:28},{op:'add',name:'Банан',grams:100,kcal100:97,protein100:1,fat100:.3,carbs100:23}],reply:'Приблизительная пищевая ценность'};
+test('returning from an AI clarification restores the draft and retires the cancelled job',async({page})=>{
+ const ai=await open(page,mixedAnswer),text='рис 150 г и банан';await send(page,text);await expect(page.locator('#nutrition-choice')).toContainText('Уточним вес');await choose(page,'Вернуться к вводу');expect(await page.locator('#ai').evaluate(el=>ChatText.value(el))).toBe(text);expect(await rows(page)).toHaveLength(0);expect(await page.evaluate(()=>foodJobs.size)).toBe(0);expect(await page.locator('.food-retry').count()).toBe(0);expect(ai).toEqual(['dish']);
+});
+test('failed saving of an AI batch rolls back both foods and habits, then retries without AI',async({page})=>{
+ const ai=await open(page,mixedAnswer);await send(page,'рис 150 г и банан');await expect(page.locator('#nutrition-choice')).toContainText('Уточним вес');await page.evaluate(()=>{window.originalStorageSet=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key===KEY)throw Error('synthetic storage full');return originalStorageSet.call(this,key,value)}});
+ await page.locator('#nutrition-choice .weight-item').first().getByRole('button',{name:'После варки',exact:true}).click();await choose(page,'Продолжить');await expect(page.locator('#am')).toContainText('запись не сохранилась');expect(await rows(page)).toHaveLength(0);expect(await page.evaluate(()=>FoodWeight.count(S,'rice'))).toBe(0);
+ await page.evaluate(()=>{Storage.prototype.setItem=window.originalStorageSet});await page.locator('.food-retry').click();await expect.poll(async()=>(await rows(page)).length).toBe(2);expect(await page.evaluate(()=>FoodWeight.count(S,'rice'))).toBe(1);expect(ai).toEqual(['dish']);
 });
 test('a failed local save cannot learn a habit or leave a phantom food entry',async({page})=>{
  const ai=await open(page);await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key===KEY)throw Error('synthetic storage full');return original.call(this,key,value)}});
