@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {aiFailure,foodText} from '../worker/ai-errors.js';
 import {foodRequest} from '../worker/food.js';
+test('the Worker rejects all-zero food actions before any successful API response can be returned',()=>{
+ const data=name=>({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({actions:[{op:'add',name,grams:120,kcal100:0,protein100:0,fat100:0,carbs100:0}],reply:'Оценка'})}]}}]});
+ assert.throws(()=>foodText(data('Фарш тушеный')),error=>error.message==='invalid_response');assert.doesNotThrow(()=>foodText(data('Вода')));
+});
 
 test('partial label facts and estimated macros remain distinct in the API answer',()=>{
  const action={op:'add',name:'Кремчиз с трюфелем',grams:40,kcal100:930,protein100:6,fat100:65,carbs100:1.1,label:{basisGrams:100,energy:930,energyUnit:'kJ',printedKcal:230,protein:5.8,fat:22.5}};

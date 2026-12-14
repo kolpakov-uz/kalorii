@@ -75,18 +75,16 @@ globalThis.FoodWeight=(()=>{
  }
  function prepare(state,text,query){
   const q=query||inspect(text);if(!q)return {handled:false,text};
-  if(q.unsupported)return {handled:true,text,blocked:'Для этой разновидности нет проверенной пары значений. Уточните продукт или укажите КБЖУ с упаковки — подставлять другой продукт не буду.'};
-  if(q.group==='potato')return q.basis==='raw'&&!q.conflict?{handled:false,text}:{handled:true,text,blocked:'Для картофеля пара сырого и готового продукта одного вида не подтверждена. Укажите сырой очищенный продукт или КБЖУ готового с упаковки — подставлять другую разновидность не буду.'};
-  if(!reference().some(r=>r.group===q.group&&r.variant===q.variant))return {handled:true,text,blocked:'Справочник продукта не загрузился. Сохраните текст и перезагрузите приложение — подставлять непроверенные значения не буду.'};
+  if(q.unsupported||q.group==='potato'||!reference().some(r=>r.group===q.group&&r.variant===q.variant))return {handled:false,text};
   let {basis,method}=q,source='explicit';
   const h=habit(state,q.group);
   if(!basis&&!q.excluded.length&&!q.conflict&&count(state,q.group)>=5){basis=h.basis;method=basis==='raw'?'raw':q.group==='chicken'?'cooked':'boiled';source='habit'}
   if(!basis)return {handled:true,text,choice:{...q,stage:'basis',count:count(state,q.group),options:options(q)}};
   if(q.group!=='chicken'&&method==='cooked')method='boiled';
-  if(q.excluded.includes(method)||basis==='cooked'&&q.excluded.includes('cooked'))return {handled:true,text,blocked:'Уточнение исключает этот способ приготовления. Укажите точный способ или КБЖУ с упаковки — подменять состояние не буду.'};
+  if(q.excluded.includes(method)||basis==='cooked'&&q.excluded.includes('cooked'))return {handled:false,text};
   if(q.group==='chicken'&&method==='cooked')return {handled:true,text,choice:{...q,basis,stage:'method',count:count(state,q.group),options:options(q,'cooked')}};
   const row=resolve(state,q,method,source);
-  if(!row)return {handled:true,text,blocked:'Для этого способа приготовления нет проверенных значений. Укажите КБЖУ с упаковки или уточните способ приготовления.'};
+  if(!row)return {handled:false,text};
   return {handled:true,text,row,context:row.weightBasis};
  }
  function choose(text,method){const q=inspect(text),base=q&&reference().find(r=>r.group===q.group&&r.variant===q.variant);return (base?base.n.split(' — ')[0]+' '+q.g+' г':text)+' ('+({raw:'вес до приготовления',boiled:'вес после варки',cooked:'готовый вес',baked:'запечённое',braised:'тушёное'}[method]||method)+')'}

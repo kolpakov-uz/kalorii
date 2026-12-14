@@ -7,6 +7,19 @@ import {telegramEnvFixture,telegramPayload} from './telegram-fixture.mjs';
 import worker from '../worker/index.js';
 const create=()=>{const c=vm.createContext({Date});vm.runInContext(fs.readFileSync(new URL('../nutrition.js',import.meta.url),'utf8'),c);return c.Nutrition};
 const macros={k:100,p:15,f:1,c:4},row=n=>({n,...macros});
+test('all-zero nutrition is rejected for food but remains valid for ordinary zero-energy items',()=>{
+ const n=create();for(const name of ['Фарш тушеный','Картошка тушеная','Греческий йогурт','Кофе с молоком','Чай с сахаром']){const empty={n:name,k:0,p:0,f:0,c:0};assert.equal(n.emptyFood(empty),true,name);assert.equal(n.plausible(empty),false,name);assert.equal(n.saneAction({op:'add',name,grams:120,kcal100:0,protein100:0,fat100:0,carbs100:0}),false,name)}
+ for(const name of ['Вода','Вода минеральная с газом','Чай без сахара','Кофе черный без молока','Соль поваренная'])assert.equal(n.plausible({n:name,k:0,p:0,f:0,c:0}),true,name);
+});
+test('legacy zero rows and recipes stay stored but cannot replace a fresh calculation',()=>{
+ const n=create(),name='Фарш тушеный',state={foods:[{n:name,k:0,p:0,f:0,c:0,custom:true}],nutrition:{version:1,rows:[{n:name,k:0,p:0,f:0,c:0,origin:'manual',checkedAt:Date.now(),updatedAt:Date.now()}],defaults:{}}};assert.equal(n.lookup(state,name+' 120 г'),null);assert.equal(state.foods[0].k,0);assert.equal(state.nutrition.rows[0].k,0);
+});
+test('an explicitly read zero-calorie label is valid even for a brand outside the plain-water list',()=>{
+ const n=create(),action={op:'add',name:'Напиток Zero',grams:330,kcal100:0,protein100:0,fat100:0,carbs100:0,label:{basisGrams:100,energy:0,energyUnit:'kcal',printedKcal:0,protein:0,fat:0,carbs:0}};assert.equal(n.saneAction(n.normalizeAction(action)),true);assert.equal(n.saneAction({...action,label:{basisGrams:0,energy:0,energyUnit:'kcal'}}),false);
+});
+test('AI may estimate an unspecified preparation without weakening explicit state, brand or fat checks',()=>{
+ const n=create();assert.equal(n.compatible('Куриная грудка','Куриная грудка запечённая',true),true);assert.equal(n.compatible('Куриная грудка сырая','Куриная грудка запечённая',true),false);assert.equal(n.compatible('Куриная грудка не жареная','Куриная грудка жареная',true),false);assert.equal(n.compatible('Йогурт Epica 2%','Йогурт Danone 2%',true),false);assert.equal(n.compatible('Творог 1%','Творог 5%',true),false);
+});
 const kv=()=>{const m=new Map();return {m,get:async k=>m.get(k)||null,put:async(k,v)=>{m.set(k,v)},delete:async k=>m.delete(k),list:async({prefix})=>({keys:[...m.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))})}};
 
 test('label units and serving basis are normalized before applying the eaten weight',()=>{

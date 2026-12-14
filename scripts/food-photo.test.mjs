@@ -56,6 +56,12 @@ const labeledCheese={actions:[{op:'add',name:'Кремчиз',grams:40,kcal100:9
 test('a model cannot inject a local weight-row override to bypass nutritional validation',async()=>{
  const x=setup({},true);x.reply({actions:[{op:'add',name:'Банан',grams:100,kcal100:97,protein100:1,fat100:.3,carbs100:23,weightRow:{n:'Подмена',g:200,k:900,p:0,f:0,c:0}}],reply:'Приблизительная пищевая ценность'});await x.send('Банан 100 г');assert.equal(x.entries().length,1);assert.equal(x.entries()[0].n,'Банан');assert.equal(x.entries()[0].k,97);
 });
+test('empty mince output is retried automatically and no zero diary entry is ever saved',async()=>{
+ const x=setup({},true),name='Постный говяжий фарш тушеный';x.reply((_r,_o,count)=>({actions:[{op:'add',name,grams:120,kcal100:count===1?0:180,protein100:count===1?0:20,fat100:count===1?0:9,carbs100:count===1?0:5}],reply:'Приблизительная пищевая ценность'}));await x.send(name+' 120 г');assert.equal(x.requests.length,2);assert.equal(x.entries().length,1);assert.equal(x.entries()[0].k,216);assert.ok(x.snapshots.every(s=>(s.log[date]||[]).every(e=>e.k>0)));
+});
+test('a legacy custom recipe with empty nutrition cannot zero a valid AI result during saveFood',async()=>{
+ const name='Фарш тушеный',x=setup({foods:[{id:'old-zero',n:name,k:0,p:0,f:0,c:0,custom:true}]},true);x.reply({actions:[{op:'add',name,grams:120,kcal100:180,protein100:20,fat100:9,carbs100:5}],reply:'Оценка'});await x.send(name+' 120 г');assert.equal(x.entries()[0].k,216);assert.equal(x.state.foods[0].k,0);
+});
 test('the truffle cream cheese photo label produces 92 kcal for 40 g without asserting unseen carbohydrate facts',async()=>{
  const x=setup({},true),label={basisGrams:100,energy:230,energyUnit:'kcal',protein:5.8,fat:22.5};
  x.reply({actions:[{op:'add',name:'Кремчиз с трюфелем',grams:40,kcal100:930,protein100:6,fat100:65,carbs100:1.1,label}],reply:'Углеводы оценены приблизительно'});await x.send('40 гр',true);
@@ -67,7 +73,7 @@ test('an inflated photo answer is retried before a converted label is saved once
 });
 test('fresh photo values override cached estimates and update later text portions',async()=>{
  const x=setup({},true);x.run("Nutrition.remember(S,{n:'Кремчиз',k:300,p:5,f:25,c:10})");x.reply(labeledCheese);await x.send('40 гр',true);
- assert.equal(x.entries()[0].k,89);await x.send('Кремчиз 100 г');assert.equal(x.requests.length,1);assert.equal(x.entries()[1].k,222);
+ assert.equal(x.entries()[0].k,89);x.reply({...labeledCheese,actions:[{...labeledCheese.actions[0],grams:100}]});await x.send('Кремчиз 100 г');assert.equal(x.requests.length,2);assert.equal(x.entries()[1].k,222);
 });
 test('a label serving is not mistaken for per-100 nutrition or the eaten portion',async()=>{
  const x=setup({},true);x.reply({...labeledCheese,actions:[{...labeledCheese.actions[0],label:{basisGrams:40,energy:90,energyUnit:'kcal',protein:2,fat:9,carbs:.2}}]});
@@ -83,10 +89,9 @@ test('an implausible partial calorie edit leaves the existing diary and nutritio
 test('Greek yogurt goes straight to calculation with the real preparation UI installed',async()=>{
  const x=setup({},true),choice=x.preparationUI();x.reply({actions:[{op:'add',name:'Греческий йогурт',grams:50,kcal100:90,protein100:9,fat100:2,carbs100:4}],reply:'Примерная оценка'});await x.send('50 грамм греческого йогурта');assert.equal(x.requests.length,1);assert.equal(x.entries()[0].g,50);assert.equal(choice.hidden,true);assert.equal(choice.innerHTML,'');
 });
-test('return to input preserves the draft, diary and preparation preferences, including edited drafts',async()=>{
+test('chicken descriptions go directly to AI without changing old diary entries or preparation preferences',async()=>{
  const original={id:'saved',n:'Творог 1%',g:50,k:43,p:9,f:1,c:1,m:'b'},x=setup({log:{[date]:[original]},nutrition:{version:1,rows:[],defaults:{}}},true),choice=x.preparationUI();
- await x.send('Куриная грудка 200 г');assert.equal(x.requests.length,0);assert.equal(choice.hidden,false);assert.match(choice.innerHTML,/Вернуться к вводу/);
- x.run("$('#ai').textContent='Куриная грудка 250 г';NutritionUI.back()");assert.equal(x.run("val($('#ai'))"),'Куриная грудка 250 г');assert.equal(choice.hidden,true);assert.deepEqual(x.entries(),[original]);assert.deepEqual(x.state.nutrition.defaults,{});assert.equal(x.requests.length,0);
+ x.reply({actions:[{op:'add',name:'Куриная грудка запечённая',grams:200,kcal100:165,protein100:31,fat100:3.6,carbs100:0}],reply:'Оценка: готовый вес'});await x.send('Куриная грудка 200 г');assert.equal(x.requests.length,1);assert.equal(choice.hidden,true);assert.deepEqual(x.entries()[0],original);assert.equal(x.entries()[1].k,330);assert.deepEqual(x.state.nutrition.defaults,{});
 });
 test('portion percentage is passed separately from fat and a valid answer is accepted without retries',async()=>{
  const x=setup({},true);x.reply({actions:[{op:'add',name:'Творог 1%',grams:100,kcal100:90,protein100:16,fat100:1,carbs100:3}],reply:'Оценка'});await x.send('Съел 50% от 200 г творога 1%');assert.equal(x.requests.length,1);assert.equal(x.requests[0].portion,.5);assert.equal(x.entries()[0].g,100);
@@ -100,18 +105,21 @@ test('wrong AI brand mapping cannot take another dairy product manual values',as
  x.reply({actions:[{op:'add',foodId:'brand-a',name:'Йогурт Danone 2%',grams:100,kcal100:110,protein100:8,fat100:2,carbs100:7}],reply:'Оценка'});await x.send('Йогурт Epica 2% 100 г');assert.equal(x.entries().length,0);assert.equal(original.k,80);
  x.reply({actions:[{op:'add',name:'Йогурт Epica 2%',grams:100,kcal100:110,protein100:8,fat100:2,carbs100:7}],reply:'Оценка'});await x.send('Йогурт Epica 2% 100 г');assert.equal(x.entries().length,1);assert.equal(x.entries()[0].k,110);assert.notEqual(x.entries()[0].dishId,'brand-a');
 });
-test('an exact product uses the nutrition database without AI and keeps its original per-100 values',async()=>{
- const x=setup({},true);x.run("Nutrition.remember(S,{n:'Банан',k:97,p:.74,f:.29,c:23},'', 'estimate')");
- const checked=x.state.nutrition.rows[0].checkedAt;
+test('AI parses every new portion while matching per-100 reference values are preserved',async()=>{
+ const x=setup({},true);x.run("Nutrition.remember(S,{n:'Банан',k:97,p:.74,f:.29,c:23},'', 'usda')");
+ x.reply(request=>({actions:[{op:'add',name:'Банан',grams:Number(request.text.match(/\d+/)[0]),kcal100:90,protein100:1,fat100:.3,carbs100:23}],reply:'Оценка'}));
  await x.send('Банан 33 г');await x.send('Банан 200 г');
- assert.equal(x.requests.length,0);assert.equal(x.entries()[0].k,32);assert.equal(x.entries()[1].k,194);
- assert.equal(x.entries()[0].per100.k,97);assert.equal(x.state.nutrition.rows[0].checkedAt,checked);
+ assert.equal(x.requests.length,2);assert.equal(x.entries()[0].k,32);assert.equal(x.entries()[1].k,194);
+ assert.equal(x.entries()[0].per100.k,97);assert.equal(x.state.nutrition.rows[0].k,97);
 });
-test('new AI results populate the private database immediately and future portions bypass AI',async()=>{
+test('new AI results populate the private database and later descriptions still use AI',async()=>{
  const x=setup({},true);x.reply({actions:[{op:'add',name:'Сюзьма 5%',grams:200,kcal100:111,protein100:10.7,fat100:5,carbs100:5.8}],reply:'Примерная оценка'});
  await x.send('Сюзьма 5% 200 г');assert.equal(x.requests.length,1);
  assert.equal(x.state.nutrition.rows[0].p,10.7);
- await x.send('Сюзьма 5% 50 г');assert.equal(x.requests.length,1);assert.equal(x.entries()[1].k,56);
+ x.reply({actions:[{op:'add',name:'Сюзьма 5%',grams:50,kcal100:111,protein100:10.7,fat100:5,carbs100:5.8}],reply:'Примерная оценка'});await x.send('Сюзьма 5% 50 г');assert.equal(x.requests.length,2);assert.equal(x.entries()[1].k,56);
+});
+test('a fresh AI estimate replaces an older estimated cache instead of being silently overridden',async()=>{
+ const x=setup({},true);x.run("Nutrition.remember(S,{n:'Картошка тушеная',k:150,p:2,f:6,c:20},'','estimate')");x.reply({actions:[{op:'add',name:'Картошка тушеная',grams:120,kcal100:100,protein100:2,fat100:3,carbs100:16}],reply:'Приблизительная оценка'});await x.send('Картошка тушеная 120 грамм');assert.equal(x.requests.length,1);assert.equal(x.entries()[0].k,120);assert.equal(x.state.nutrition.rows[0].k,100);
 });
 test('explicit per-100 correction updates future portions while changing only weight leaves the base unchanged',async()=>{
  const x=setup({},true);x.reply({actions:[{op:'add',name:'Сюзьма 5%',grams:200,kcal100:111,protein100:10.7,fat100:5,carbs100:5.8}],reply:'Оценка'});
@@ -120,7 +128,7 @@ test('explicit per-100 correction updates future portions while changing only we
  await x.send('Исправь: на 100 г 123 ккал, белки 12, жиры 5, углеводы 6');
  assert.equal(x.state.nutrition.rows.find(r=>r.n==='Сюзьма 5%').origin,'manual');
  await x.send('50 г');assert.equal(x.entries()[0].per100.k,123);
- await x.send('Сюзьма 5% 100 г');assert.equal(x.entries().at(-1).k,123);assert.equal(x.requests.length,2);
+ x.reply({actions:[{op:'add',name:'Сюзьма 5%',grams:100,kcal100:111,protein100:10.7,fat100:5,carbs100:5.8}],reply:'Оценка'});await x.send('Сюзьма 5% 100 г');assert.equal(x.entries().at(-1).k,123);assert.equal(x.requests.length,3);
 });
 async function until(predicate){for(let i=0;i<40&&!predicate();i++)await Promise.resolve();assert.ok(predicate(),'expected asynchronous task state')}
 
@@ -384,7 +392,7 @@ test('multiple foods split the total weight and a fraction is not replaced with 
 
 test('new photos replace the old image, history stays within its meal and normal cached text entries still work',async()=>{
   const x=setup({hist:{[date+'|d']:[{r:'me',t:'Другой приём пищи',img:'data:image/jpeg;base64,'+thumbnail}]},dc:{банан:{n:'Банан',g:100,k:89,p:1,f:0,c:23}}});
-  await x.send('100 г банан');assert.equal(x.requests.length,0);assert.equal(x.entries()[0].k,89);
+  x.reply({actions:[{op:'add',name:'Банан',grams:100,kcal100:89,protein100:1,fat100:0,carbs100:23}],reply:'Оценка'});await x.send('100 г банан');assert.equal(x.requests.length,1);assert.equal(x.entries()[0].k,89);x.reply(estimate);
   await x.send('50 г вафли',true);await x.send('Новая вафля 100 г',true);
   const request=x.requests.at(-1);assert.ok(request.history.every(message=>!message.image));assert.equal(pictures(foodRequest(request)).length,1);
   x.run("meal='d'");assert.equal(x.run("foodHistory('2026-11-10','b',false).length"),0);

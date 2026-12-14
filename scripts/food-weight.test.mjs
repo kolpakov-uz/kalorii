@@ -40,7 +40,7 @@ test('negations and conflicting states never supply a guessed opposite',()=>{
  assert.ok(F.prepare(s,'рис сухой варёный 100 г').choice);
  assert.ok(F.prepare(s,F.choose('рис не сухой 100 г','boiled')).row,'a real choice overrides negated text');
  assert.ok(!F.prepare(s,'рис не после варки варёный 100 г').row);
- assert.ok(F.prepare(s,'рис готовый не варёный 100 г').blocked);
+ assert.equal(F.prepare(s,'рис готовый не варёный 100 г').handled,false);
  assert.equal(F.prepare(s,'рис сырой и готовый 100 г').handled,false);
  assert.equal(F.prepare(s,'рис 100 г и куриное филе 200 г').handled,false);
  assert.equal(F.batch(s,'рис 100 г и куриное филе 200 г').items.length,2);
@@ -52,13 +52,13 @@ test('whole grain, brown rice and cooking methods stay distinct',()=>{
  assert.equal(F.prepare({},'куриное филе тушёное 100 г').row.k,151);
  assert.equal(F.prepare({},'куриное филе запечённое 100 г').row.k,165);
  assert.equal(F.prepare({},'куриное филе готовое 100 г').choice.stage,'method');
- for(const t of ['куриное филе варёное 100 г','куриное филе жареное 100 г','рис басмати 100 г','макароны Barilla 100 г','гречневые макароны 100 г','рис белый бурый 100 г','белая фасоль 100 г','горох зелёный 100 г','картофель в мундире 100 г'])assert.ok(F.prepare({},t).blocked,t);
+ for(const t of ['куриное филе варёное 100 г','куриное филе жареное 100 г','рис басмати 100 г','макароны Barilla 100 г','гречневые макароны 100 г','рис белый бурый 100 г','белая фасоль 100 г','горох зелёный 100 г','картофель в мундире 100 г'])assert.equal(F.prepare({},t).handled,false,t);
 });
 test('ready meals, dairy and similar words are not weight-basis questions',()=>{
  const {FoodWeight:F}=load();for(const t of ['греческий йогурт 50 г','творог 5% 200 г','рисовые хлебцы 50 г','овсяное печенье 50 г','гречневый суп 250 г','куриные котлеты 100 г','паста болоньезе 300 г','рисовый пудинг 100 г','салат из куриного филе 100 г'])assert.equal(F.prepare({},t).handled,false,t);
 });
 test('potato has no verified same-variety pair: no habit, while existing explicitly raw lookup is preserved',()=>{
- const {FoodWeight:F}=load();assert.ok(F.prepare({},'картофель 150 г').blocked);assert.ok(F.prepare({},'картофель варёный 150 г').blocked);assert.equal(F.prepare({},'картофель сырой без кожуры 150 г').handled,false);
+ const {FoodWeight:F}=load();for(const t of ['картофель 150 г','картофель варёный 150 г','Картошка тушеная 120 грамм','картофель сырой без кожуры 150 г'])assert.equal(F.prepare({},t).handled,false);
 });
 test('manual per-100 values retain priority for the matching state',()=>{
  const {FoodWeight:F,Nutrition:N}=load(),s={};const row=F.prepare(s,'рис варёный 100 г').row;
@@ -68,9 +68,9 @@ test('every seed row has source identity, all four real nutrient values and a sa
  const {FoodWeightSeed:seed,Nutrition:N}=load();assert.equal(seed.length,31);
  for(const r of seed){assert.ok(N.plausible(r),r.n);assert.ok(Number.isInteger(r.fdcId));assert.ok(r.description);assert.ok(seed.some(p=>p.group===r.group&&p.variant===r.variant&&p.basis!==r.basis));}
 });
-test('missing reference file fails safely before any choice or inferred calculation',()=>{
+test('missing reference file falls through to AI without an invented local row or blocking card',()=>{
  const c=vm.createContext({});for(const file of ['nutrition.js','food-weight.js'])vm.runInContext(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),c);
- assert.match(c.FoodWeight.prepare({},'рис 150 г').blocked,/не загрузился/);assert.match(c.FoodWeight.prepare({},'рис варёный 150 г').blocked,/не загрузился/);
+ for(const t of ['рис 150 г','рис варёный 150 г'])assert.equal(c.FoodWeight.prepare({},t).handled,false);
 });
 test('mixed input keeps choices per item and commits no habit until actual entries exist',()=>{
  const {FoodWeight:F}=load(),s={},plan=F.batch(s,'Куриная грудка 200 гр, и рис 200 гр');assert.equal(plan.items.length,2);assert.ok(plan.items.every(x=>x.choice));assert.equal(F.count(s,'rice'),0);

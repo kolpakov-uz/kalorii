@@ -14,7 +14,8 @@ window.fetch=async (url,options={})=>{
  const target=new URL(typeof url==='string'?url:url.url,location.href);
  if(target.hostname!=='kalorii-ai.crytime04.workers.dev')throw Error('Preview network disabled');
  const data=JSON.parse(options.body||'{}');
- return Response.json(data.mode==='access'?{allowed:true}:data.mode==='nutrition'?{text:'{"rows":[]}'}:{text:JSON.stringify({actions:[],reply:'В этой локальной версии ИИ отключён. Проверяйте продукты из справочника.'})});
+ const mock=String(data.text||'').includes('макароны')?{actions:[{op:'add',name:'Макароны варёные',grams:300,inputText:data.text,kcal100:158,protein100:5.8,fat100:.93,carbs100:30.86}],reply:'Тестовый ответ ИИ: готовый вес.'}:{actions:[],reply:'ИИ заменён тестовым ответом; пример для проверки: макароны варёные 300 г.'};
+ return Response.json(data.mode==='access'?{allowed:true}:data.mode==='nutrition'?{text:'{"rows":[]}'}:{text:JSON.stringify(mock)});
 };
 document.addEventListener('DOMContentLoaded',()=>{
  const banner=document.createElement('div');banner.id='preview-banner';banner.textContent='Тестовая версия · Вымышленные данные · ИИ отключён';banner.style.cssText='padding:6px 12px;text-align:center;font:12px system-ui;background:#143b2b;color:#b9f5d7';document.body.prepend(banner);

@@ -55,16 +55,23 @@ globalThis.Nutrition = (() => {
   return {fat,prep:p.method,excludedPrep:p.excluded,family:family(s),kind:kind(s),brand:brand(s)};
  }
  function key(s){const result=[],tokens=words(s);for(const [i,word] of tokens.entries()){if(word==='вес'&&result.at(-1)==='raw')continue;result.push(word==='сыром'&&['с','со'].includes(tokens[i-1])?word:Object.entries(methods).find(([,re])=>re.test(word))?.[0]||(/^курин[а-я]+$/.test(word)?'курин':/^грудк[а-я]*$/.test(word)?'грудка':word))}return result.sort().join(' ')}
- function compatible(a,b){
+ function compatible(a,b,allowUnspecifiedPreparation=false){
   const x=identity(a),y=identity(b),cooked=p=>['boiled','fried','baked','braised','steamed','cooked'].includes(p);
-  const preparationMatches=x.prep===y.prep||x.prep==='cooked'&&cooked(y.prep)||y.prep==='cooked'&&cooked(x.prep)||!x.prep&&x.excludedPrep.length&&!x.excludedPrep.includes(y.prep)||!y.prep&&y.excludedPrep.length&&!y.excludedPrep.includes(x.prep);
+  const preparationMatches=x.prep===y.prep||x.prep==='cooked'&&cooked(y.prep)||y.prep==='cooked'&&cooked(x.prep)||!x.prep&&x.excludedPrep.length&&!x.excludedPrep.includes(y.prep)||!y.prep&&y.excludedPrep.length&&!y.excludedPrep.includes(x.prep)||allowUnspecifiedPreparation&&!x.prep&&!x.excludedPrep.length;
   return x.fat===y.fat&&preparationMatches&&!x.excludedPrep.includes(y.prep)&&!y.excludedPrep.includes(x.prep)&&(!x.kind||!y.kind||x.kind===y.kind)&&key(x.brand)===key(y.brand);
  }
  function valid(row){return row&&typeof row.n==='string'&&row.n.length>0&&row.n.length<=160&&fields.every(k=>typeof row[k]==='number'&&Number.isFinite(row[k])&&row[k]>=0&&row[k]<=(k==='k'?950:100))}
+ function emptyFood(row){
+  if(!row||!fields.every(k=>row[k]===0))return false;
+  const text=norm(row.n).replace(/(?:^| )без (?:сахара|молока|добавок)(?= |$)/g,' ').replace(/(?:^| )с газом(?= |$)/g,' ').trim();
+  const tokens=text.split(/\s+/),zero=/^(?:вода|чай|кофе|соль)$/;
+  const descriptor=/^(?:питьевая|минеральная|газированная|негазированная|обычная|черный|черная|зеленый|зеленая|травяной|заваренный|заварной|растворимый|эспрессо|американо|поваренная|морская|йодированная)$/;
+  return !tokens.some(w=>zero.test(w))||tokens.some(w=>!zero.test(w)&&!descriptor.test(w));
+ }
  // A loose check for gross unit/column errors, not a replacement for label kcal.
  // Alcohol has energy outside P/F/C; fibre and polyols may reduce energy.
  function plausible(row){
-  if(!valid(row))return false;
+  if(!valid(row)||emptyFood(row))return false;
   const expected=4*row.p+9*row.f+4*row.c;
   return row.p+row.f+row.c<=110&&(expected<40||row.k<=expected*2+40||/(?:алкогол|водк|вино|вина|вином|пиво|пива|коньяк|виски|ликер|ром\b|vodka|wine|beer|whisk|liqueur)/i.test(row.n));
  }
@@ -80,6 +87,7 @@ globalThis.Nutrition = (() => {
  function saneAction(action,base={}){
   const row={n:action.name||action.n||base.n||'Продукт'},grams=+(action.grams||action.g||100);
   for(const [field,per100,total] of [['k','kcal100','kcal'],['p','protein100','protein'],['f','fat100','fat'],['c','carbs100','carbs']])row[field]=action[per100]!=null?+action[per100]:action.op==='add'&&action[total]!=null?+action[total]*100/grams:base[field];
+  if(action.label&&fields.every(k=>row[k]===0)){try{return valid(row)&&normalizeAction(action).kcal100===0}catch{return false}}
   return !fields.every(k=>row[k]!=null)||plausible(row);
  }
  function store(state){const db=state.nutrition;if(!db||db.version!==1||!Array.isArray(db.rows))state.nutrition={version:1,rows:[],defaults:{}};state.nutrition.defaults=state.nutrition.defaults||{};return state.nutrition}
@@ -98,9 +106,9 @@ globalThis.Nutrition = (() => {
  function choose(state,text,method){const q=parse(text);if(!q?.family||q.prep||q.excludedPrep.length||!labels[method])return text;store(state).defaults[q.family]=method;return text+' '+labels[method]}
  function lookup(state,text,now=Date.now()){
   const q=parse(text);if(!q||q.excludedPrep.length)return null;
-  const manual=(state.foods||[]).filter(d=>d.custom&&!d.hidden&&compatible(q.n,d.n)&&[d.n,...d.aliases||[]].some(n=>key(n)===q.key));
+  const manual=(state.foods||[]).filter(d=>d.custom&&!d.hidden&&!emptyFood(d)&&compatible(q.n,d.n)&&[d.n,...d.aliases||[]].some(n=>key(n)===q.key));
   if(manual.length===1)return {...manual[0],g:q.g,origin:'manual'};
-  const matches=store(state).rows.filter(row=>valid(row)&&(row.origin==='manual'||plausible(row))&&compatible(q.n,row.n)&&[row.n,...row.aliases||[]].some(n=>key(n)===q.key));
+  const matches=store(state).rows.filter(row=>valid(row)&&!emptyFood(row)&&(row.origin==='manual'||plausible(row))&&compatible(q.n,row.n)&&[row.n,...row.aliases||[]].some(n=>key(n)===q.key));
   const row=matches.find(r=>r.origin==='manual')||matches.sort((a,b)=>b.updatedAt-a.updatedAt)[0];
   // Estimates expire instead of becoming an indefinite AI answer cache.
   if(!row||row.origin==='estimate'&&now-row.checkedAt>week)return null;
@@ -119,5 +127,5 @@ globalThis.Nutrition = (() => {
   if(db.rows.length>1000)db.rows.length=1000;return row;
  }
  function merge(state,rows){const db=store(state);for(const row of rows||[]){if(!valid(row)||!['usda','off','estimate','manual'].includes(row.origin)||!Number.isFinite(row.checkedAt)||!Number.isFinite(row.updatedAt))continue;const old=db.rows.find(r=>key(r.n)===key(row.n));if(old?.origin==='manual'&&row.origin!=='manual'||old&&old.updatedAt>row.updatedAt)continue;const saved=remember(state,row,'',row.origin,row.updatedAt);if(saved){saved.checkedAt=row.checkedAt;saved.aliases=[...new Set([row.n,...(row.aliases||[]).filter(a=>typeof a==='string'&&a.length<=160&&compatible(a,row.n))])].slice(0,30)}}}
- return {norm,key,identity,compatible,family,valid,plausible,normalizeAction,saneAction,store,parse,prepare,choose,lookup,remember,merge,labels,week};
+ return {norm,key,identity,compatible,family,valid,emptyFood,plausible,normalizeAction,saneAction,store,parse,prepare,choose,lookup,remember,merge,labels,week};
 })();
