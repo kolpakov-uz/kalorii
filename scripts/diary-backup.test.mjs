@@ -7,6 +7,7 @@ const state=()=>({profile:{sex:'m',a:30,h:175,w:75,act:1.375,goal:'keep'},log:{'
 test('full diary round trip preserves food, goals, water, measurements, workouts and conversations',()=>{const before=state(),after=JSON.parse(JSON.stringify(backup.parse(backup.stringify(before))));assert.deepEqual(after,before)});
 test('nutrition cache, personal corrections, preparation choices and precise portion metadata survive export',()=>{
  const before=state();before.nutrition={version:1,defaults:{chicken:'raw'},rows:[{key:'творог',n:'Творог',aliases:['Творог'],k:100,p:15,f:2.5,c:2.5,origin:'manual',checkedAt:100,updatedAt:100}]};before.log['2026-11-06'][0].per100={k:100,p:15,f:2.5,c:2.5};before.log['2026-11-06'][0].nutritionOrigin='manual';
+ before.log['2026-11-06'][0].pieces=2;
  const after=JSON.parse(JSON.stringify(backup.parse(backup.stringify(before))));assert.deepEqual(after,before);assert.match(backup.stringify(before),/ODbL/);
 });
 test('invalid backups never reach storage',()=>{for(const change of [s=>s.profile.w='75" onmouseover="x',s=>s.log['2026-11-06'][0].id="x');alert(1)//",s=>s.goal.m='unknown',s=>s.rem.t.b='99:00',s=>s.weights[0].d='2026-02-31',s=>s.hist['2026-11-06|b'][0].img='javascript:alert(1)',s=>s.log['2026-11-06'][0].g=-1]){const value=state();change(value);assert.throws(()=>backup.parse(backup.stringify(value)))}assert.throws(()=>backup.parse('{"format":"kalorii-backup","version":1,"data":{"__proto__":{}}}'));assert.throws(()=>backup.parse('{"format":"other","version":1}'));assert.throws(()=>backup.parse('not JSON'))});

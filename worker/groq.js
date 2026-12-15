@@ -17,7 +17,7 @@ export function textModel(body){
  const text=(body.contents?.at(-1)?.parts||[]).map(p=>p.text||'').join('\n').split('ТЕКУЩЕЕ СООБЩЕНИЕ: ').at(-1);
  return text.length>400||/(?:исправ|пересчитай|вместо|не .* а |половин|треть)/i.test(text)?'openai/gpt-oss-120b':'openai/gpt-oss-20b';
 }
-export async function groqContent(env,body,mode,signal){
+export async function groqContent(env,body,mode,signal,query){
  const image=hasImage(body);
  // Current image models on Groq are preview; enable only after an explicit
  // account/model check. Text reserve uses a production model by default.
@@ -29,13 +29,13 @@ export async function groqContent(env,body,mode,signal){
   const result=await response.json(),choice=result.choices?.[0],text=choice?.message?.content;
   if(choice?.finish_reason&&choice.finish_reason!=='stop')return null;
   const data={candidates:[{content:{parts:[{text}]},finishReason:'STOP'}]};
-  if(mode==='dish'||mode==='photo')foodText(data);else coachText(data);
+  if(mode==='dish'||mode==='photo')foodText(data,query);else coachText(data);
   return Response.json(data);
  }catch{return null}
 }
 // Text starts on Groq; photos start on Gemini. A delayed independent reserve
 // covers slow/failing calls without doubling every healthy request.
-export async function withReserve(env,body,mode,primary){
+export async function withReserve(env,body,mode,primary,query){
  if(!env.GROQ_API_KEY||mode==='transcribe')return primary();
  const abort=new AbortController(),mainAbort=new AbortController();let start,timer,deadline,settled=false,mainDone=false,reserveDone=false,mainResult,reserveResult;
  return new Promise(resolve=>{
@@ -44,10 +44,10 @@ export async function withReserve(env,body,mode,primary){
   const gemini=signal=>Promise.resolve().then(()=>primary(signal)).catch(failure);
   const reserve=()=>{if(start||settled)return;start=true;
    if(photo)deadline=setTimeout(()=>{abort.abort();reserveDone=true;if(mainDone)finish(mainResult)},7000);
-   (photo?groqContent(env,body,mode,abort.signal):gemini(abort.signal)).then(value=>{reserveDone=true;reserveResult=value;if(value?.ok)finish(value);else if(mainDone)finish(photo?mainResult||failure():reserveResult||mainResult||failure())});
+   (photo?groqContent(env,body,mode,abort.signal,query):gemini(abort.signal)).then(value=>{reserveDone=true;reserveResult=value;if(value?.ok)finish(value);else if(mainDone)finish(photo?mainResult||failure():reserveResult||mainResult||failure())});
   };
   timer=setTimeout(reserve,1500);
   if(!photo)deadline=setTimeout(()=>{mainAbort.abort();mainDone=true;mainResult=failure();reserve();if(reserveDone)finish(reserveResult||mainResult)},7000);
-  (photo?gemini(mainAbort.signal):groqContent(env,body,mode,mainAbort.signal)).then(value=>{mainDone=true;mainResult=value||failure();if(value?.ok)finish(value);else{reserve();if(reserveDone)finish(photo?mainResult:reserveResult||mainResult)}});
+  (photo?gemini(mainAbort.signal):groqContent(env,body,mode,mainAbort.signal,query)).then(value=>{mainDone=true;mainResult=value||failure();if(value?.ok)finish(value);else{reserve();if(reserveDone)finish(photo?mainResult:reserveResult||mainResult)}});
  });
 }

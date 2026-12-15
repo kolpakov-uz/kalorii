@@ -1,5 +1,6 @@
 import {coachActions} from './ai-schema.js';
 import '../nutrition.js';
+import '../food-check.js';
 
 function retryDelay(response){
   const header=response.headers.get('Retry-After');
@@ -50,7 +51,7 @@ export function candidateText(data) {
   return text;
 }
 
-export function foodText(data) {
+export function foodText(data,query='') {
   const text=candidateText(data);
   const invalid=()=>{throw Object.assign(new Error('invalid_response'),{retryable:true})};
   let response;
@@ -81,6 +82,9 @@ export function foodText(data) {
     }else invalid();
     if(op!=='delete'&&!Nutrition.saneAction({...action,op}))invalid();
   }
+  const rescaled=query&&FoodCheck.alignWeight(query,actions);
+  if(query&&!FoodCheck.consistent(query,actions,response.reply))invalid();
+  if(rescaled)return JSON.stringify({...response,actions});
   if(!actions.length){
     const reply=typeof response.reply==='string'?response.reply.trim():'';
     const vagueFailure=/^(?:не удалось (?:посчитать|подсчитать|рассчитать|обработать запрос)(?:[.,!…\s]+попробуйте (?:ещ[её] раз|позже))?|попробуйте (?:ещ[её] раз|позже))[.!…\s]*$/i.test(reply);

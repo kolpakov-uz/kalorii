@@ -97,7 +97,8 @@ export default{async fetch(req,env){
  }else return j({error:'bad'},400);
  const taskScope=b.requestId?await hid(access.userId+'|'+b.requestId):'';
  let r;
- try{r=await withReserve(env,body,b.mode,signal=>generateContent(env,body,b.mode,taskScope,signal))}
+ const query=b.mode==='dish'&&!body.contents.some(turn=>turn.parts.some(part=>part.inlineData))?b.text.slice(0,1000):'';
+ try{r=await withReserve(env,body,b.mode,signal=>generateContent(env,body,b.mode,taskScope,signal,query),query)}
  catch(e){return j({error:'unavailable',retryable:true,retryAfter:10},503)}
  if(!r.ok){
   const failure=await aiFailure(r.clone());
@@ -111,7 +112,7 @@ export default{async fetch(req,env){
  let d;try{d=await r.json()}catch(e){return j({error:b.mode=='transcribe'?'transcript':'invalid_response',retryable:true,retryAfter:5},502)}
  if(b.mode=='transcribe'){try{return j({text:transcriptionText(d)})}catch{return j({error:'transcript',retryable:true,retryAfter:5},502)}}
  if(b.mode=='photo'||b.mode=='dish'){
-  try{return j({text:foodText(d)})}catch(error){return j({error:error.message,retryable:error.retryable},502)}
+  try{return j({text:foodText(d,query)})}catch(error){return j({error:error.message,retryable:error.retryable},502)}
  }
  try{return j({text:coachText(d)})}catch(error){return j({error:error.message,retryable:error.retryable},502)}
 },async scheduled(e,env,ctx){ctx.waitUntil(tick(env));if(new Date(e.scheduledTime).getUTCMinutes()===17)ctx.waitUntil(refreshNutrition(env))}}

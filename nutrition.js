@@ -73,6 +73,8 @@ globalThis.Nutrition = (() => {
  function plausible(row){
   if(!valid(row)||emptyFood(row))return false;
   const expected=4*row.p+9*row.f+4*row.c;
+  // Carbs can include non-digestible fibre and polyols.
+  if(row.k+40<(4*row.p+9*row.f)/2)return false;
   return row.p+row.f+row.c<=110&&(expected<40||row.k<=expected*2+40||/(?:алкогол|водк|вино|вина|вином|пиво|пива|коньяк|виски|ликер|ром\b|vodka|wine|beer|whisk|liqueur)/i.test(row.n));
  }
  function normalizeAction(action){
@@ -87,6 +89,11 @@ globalThis.Nutrition = (() => {
  function saneAction(action,base={}){
   const row={n:action.name||action.n||base.n||'Продукт'},grams=+(action.grams||action.g||100);
   for(const [field,per100,total] of [['k','kcal100','kcal'],['p','protein100','protein'],['f','fat100','fat'],['c','carbs100','carbs']])row[field]=action[per100]!=null?+action[per100]:action.op==='add'&&action[total]!=null?+action[total]*100/grams:base[field];
+  if(!action.label&&grams>0){
+   for(const [per100,total] of [['kcal100','kcal'],['protein100','protein'],['fat100','fat'],['carbs100','carbs']]){
+    if(action[per100]!=null&&action[total]!=null&&Math.abs(action[per100]*grams/100-action[total])>1)return false;
+   }
+  }
   if(action.label&&fields.every(k=>row[k]===0)){try{return valid(row)&&normalizeAction(action).kcal100===0}catch{return false}}
   return !fields.every(k=>row[k]!=null)||plausible(row);
  }

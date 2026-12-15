@@ -96,7 +96,7 @@ async function saveCooldown(storage, sharedKey, modeKey, response, failure, star
   return state;
 }
 
-export async function generateContent(env, body, mode, requestId='',signal) {
+export async function generateContent(env, body, mode, requestId='',signal,query) {
   const fast=mode==='dish'||mode==='photo'?String(env.FOOD_MODELS||'').split(','):[];
   const models = [...new Set([...fast,env.MODEL || 'gemini-3.5-flash-lite', ...String(env.MODEL_FALLBACKS || '').split(',')].map(model=>model.trim()).filter(Boolean))];
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.GEMINI_KEY || ''));
@@ -146,7 +146,7 @@ export async function generateContent(env, body, mode, requestId='',signal) {
       if (response.ok) {
         try {
           const data=await response.clone().json();
-          if(mode === 'dish' || mode === 'photo')foodText(data);
+          if(mode === 'dish' || mode === 'photo')foodText(data,query);
           else if(mode === 'transcribe')transcriptionText(data);
           else coachText(data);
           return response;

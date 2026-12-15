@@ -21,6 +21,24 @@ async function open(page,answer=data=>response([add(data.text.replace(/\s*\d+\s*
 const rows=page=>page.evaluate(()=>S.log[cur()]||[]);
 async function send(page,text){await page.locator('#ai').fill(text);await page.locator('.cmp .sb').click()}
 async function choose(page,label){await page.locator('#nutrition-choice').getByRole('button',{name:label,exact:true}).click()}
+test('three fried eggs stay whole, display one portion and survive correction and reload',async({page})=>{
+ const wrong='Жареные яйца (2 с желтком, 3 без)';
+ const ai=await open(page,(data,i)=>{
+  const edit=i===3?{op:'edit',id:JSON.parse(data.history.at(-1).text.split('Запись выполнена: ')[1])[0].id}:{};
+  return {actions:[{...add(i===1?wrong:'Жареные яйца',i===1?90:i===2?150:165,data.text,[180,13,14,1]),count:3,unitGrams:i===1?30:i===2?50:55,...edit}],reply:i===3?'Оценка':'Добавлено 3 яйца жареных (150 г)'};
+ });
+ await page.evaluate(n=>S.foods.push({n,id:'old-mix',custom:true,aliases:['Жареные яйца'],k:150,p:13,f:11,c:1,g:90}),wrong);
+ await send(page,'3 яйца жареных.');
+ await expect(page.locator('#am .rc')).toContainText('3 шт. · 150 г',{timeout:10000});
+ expect(ai).toHaveLength(2);expect(ai[0].knownDishes).toEqual([]);expect(ai[1].recheck).toBe(true);
+ const [first]=await rows(page);expect(first.k).toBe(270);expect(first.dishId).not.toBe('old-mix');
+ await send(page,'Исправь как 3 жареных яйца, могут быть 2 с желтком и 3 без. Просто 3 жареных яйца.');
+ await expect.poll(async()=>(await rows(page))[0].g).toBe(165);expect(ai).toHaveLength(3);
+ await page.reload();await expect(page.locator('#tabs')).toBeVisible();await page.evaluate(()=>openAdd('b'));
+ const saved=await rows(page);expect(saved).toHaveLength(1);expect(saved[0]).toMatchObject({id:first.id,n:'Жареные яйца',pieces:3,g:165,k:297});
+ await expect(page.locator('#am .rc').last()).toContainText('3 шт. · 165 г');
+ await expect(page.locator('#am .bub.ai').filter({hasText:/150 г|90 г|с желтком/})).toHaveCount(0);
+});
 for(const [group,[name,cooked,raw]] of Object.entries(samples))test(`${group}: AI first, exact reference after parsing, same-entry state change`,async({page})=>{
  const text=name+(group==='chicken'?' запечённое':' варёное')+' 150 г';
  const ai=await open(page,()=>response([add(text.replace(' 150 г',''),150,text)]));await send(page,text);await expect.poll(async()=>(await rows(page)).length).toBe(1);
@@ -43,6 +61,8 @@ test('all formerly unsupported products and cooking methods reach AI without dem
  const ai=await open(page);const inputs=['Картошка тушеная 120 грамм','картофель в мундире 150 г','куриное филе варёное 150 г','куриное филе жареное 150 г','рис басмати 150 г','макароны Barilla 150 г','белая фасоль 150 г','горох зелёный 150 г'];
  for(const [i,text] of inputs.entries()){await send(page,text);await expect.poll(async()=>(await rows(page)).length).toBe(i+1);await expect(page.locator('#nutrition-choice')).toBeHidden()}
  expect(ai.map(x=>x.text)).toEqual(inputs);await expect(page.locator('#am')).not.toContainText('КБЖУ готового с упаковки');expect((await rows(page)).every(x=>x.k>0)).toBe(true);
+ // The fixture estimates every serving at 150 g, including the explicit 120 g.
+ expect((await rows(page))[0]).toMatchObject({g:120,k:240});
 });
 for(const id of [12345,12346])test(`synthetic account ${id}: wife potato request gets the same AI calculation`,async({page})=>{
  const ai=await open(page,response([add('Картошка тушеная',120,'Картошка тушеная 120 грамм',[100,2,3,16])]),id);await send(page,'Картошка тушеная 120 грамм');await expect.poll(async()=>(await rows(page)).length).toBe(1);expect((await rows(page))[0].k).toBe(120);expect(ai).toHaveLength(1);await expect(page.locator('#nutrition-choice')).toBeHidden();

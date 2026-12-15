@@ -16,6 +16,24 @@ const input={mode:'dish',text:'Съел молочную овсяную кашу
 const estimate={reply:'Записал кашу',actions:[{op:'add',foodId:'dish-oats-milk',name:'Овсянка на молоке',grams:200,kcal100:100,protein100:3,fat100:4,carbs100:14}]};
 const candidate=value=>({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(value)}]}}]});
 const currentText=body=>body.contents.at(-1).parts.at(-1).text;
+test('a contradictory Groq result is replaced by Gemini in the same authenticated request',async t=>{
+ const providers=[];
+ const entry={op:'add',name:'Жареные яйца',grams:150,count:3,unitGrams:50,kcal100:180,protein100:13,fat100:14,carbs100:1};
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  const provider=new URL(url).hostname;providers.push(provider);
+  if(provider==='api.groq.com'){
+   const response={actions:[{...entry,name:'Жареные яйца (2 с желтком, 3 без)',grams:90,unitGrams:30}],reply:'Добавлено 3 яйца (150 г)'};
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(response)}}]});
+  }
+  const payload=JSON.parse(options.body);
+  assert.equal(payload.contents.at(-1).parts.at(-1).text,'ТЕКУЩЕЕ СООБЩЕНИЕ: 3 яйца жареных.');
+  return Response.json(candidate({actions:[entry],reply:'Приблизительная пищевая ценность'}));
+ });
+ const request=new Request('https://fixture.test',{method:'POST',headers:{Origin:'https://kolpakov-uz.github.io'},body:JSON.stringify(telegramPayload({mode:'dish',text:'3 яйца жареных.'}))});
+ const response=await worker.fetch(request,{...telegramEnvFixture,MODEL:'gemini-3.5-flash-lite',GEMINI_KEY:'fixture',GROQ_API_KEY:'fixture'});
+ assert.equal(response.status,200);assert.deepEqual(providers,['api.groq.com','generativelanguage.googleapis.com']);
+ assert.deepEqual(JSON.parse((await response.json()).text).actions,[entry]);
+});
 function catalogFrom(body){
   const text=currentText(body);
   const marker='МОИ БЛЮДА (id, название и варианты формулировок):\n';

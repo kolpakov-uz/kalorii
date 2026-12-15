@@ -35,6 +35,7 @@ function setup(initial={},nutrition=false) {
   vm.runInContext(fs.readFileSync(new URL('../food-request.js',import.meta.url),'utf8'),context);
   vm.runInContext(fs.readFileSync(new URL('../food-tasks.js',import.meta.url),'utf8'),context);
   vm.runInContext(fs.readFileSync(new URL('../dish-catalog.js',import.meta.url),'utf8'),context);
+  vm.runInContext(fs.readFileSync(new URL('../food-check.js',import.meta.url),'utf8'),context);
   if(nutrition){vm.runInContext(fs.readFileSync(new URL('../nutrition.js',import.meta.url),'utf8'),context);context.NutritionUI={schedule(){},cancel(){},requestChoice(){return false}};}
   vm.runInContext(html.slice(html.indexOf('function saveFood('),html.indexOf('\nlet UNDO=',html.indexOf('function saveFood('))),context);
   context.testBubble=()=>{let markup='';const bubble={textContent:'',get innerHTML(){return markup},set innerHTML(value){markup=value;progress.push(value)}};bubbles.push(bubble);return bubble};
@@ -50,6 +51,87 @@ function setup(initial={},nutrition=false) {
   };
 }
 const pictures=body=>body.contents.flatMap(turn=>turn.parts.filter(part=>part.inlineData).map(part=>part.inlineData));
+
+const plainEggs={op:'add',name:'Жареные яйца',count:3,unitGrams:50,grams:150,kcal100:180,protein100:13,fat100:14,carbs100:1};
+const mixedEggs='Жареные яйца (2 с желтком, 3 без)';
+const eggCorrection='Исправь как 3 жареных яйца, могут быть 2 с желтком и 3 без. Просто 3 жареных яйца.';
+test('plain counted eggs cannot inherit a previous yolk split, stale alias, portions or manual macros',async()=>{
+ const saved={id:'special',n:mixedEggs,aliases:['Жареные яйца','3 яйца жареных.'],k:150,p:13,f:11,c:1,g:90,custom:true};
+ const x=setup({foods:[saved]},true);
+ x.reply((_r,_o,count)=>({actions:[count===1?{...plainEggs,name:mixedEggs,grams:90,count:5,unitGrams:18}:{...plainEggs,foodId:'special'}],reply:'Добавлено 3 яйца жареных (150 г)'}));
+ await x.send('3 яйца жареных.');
+ assert.equal(x.requests.length,2);assert.deepEqual(x.requests[0].knownDishes,[]);assert.equal(x.requests[1].recheck,true);
+ const [e]=x.entries();assert.equal(x.entries().length,1);assert.notEqual(e.dishId,'special');
+ assert.deepEqual([e.n,e.pieces,e.g,e.k,e.p,e.f,e.c],['Жареные яйца',3,150,270,20,21,2]);assert.equal(saved.k,150);
+ assert.ok(x.snapshots.every(s=>(s.log[date]||[]).every(item=>item.g===150)));
+ await x.send('120 г');assert.equal(e.g,120);assert.equal(e.pieces,undefined);assert.equal(x.requests.length,2);
+ assert.doesNotMatch(x.run('msgHtml(S.hist[hk()][1])'),/150 г|3 шт|желтком/);
+ await x.send('3 яйца жареных.');assert.equal(x.entries()[1].dishId,e.dishId);
+ assert.equal(x.state.foods.length,2);
+});
+test('old toppings, excluded ingredients and saved variants cannot leak into the current dish',async()=>{
+ for(const [text,wrong,expected] of [['Омлет 150 г','Омлет с сыром','Омлет'],['Кофе без сахара 150 г','Кофе с сахаром','Кофе без сахара']]){
+  const x=setup({foods:[{id:'other',n:wrong,aliases:[expected],custom:true,k:300,p:10,f:22,c:15}]},true);
+  x.reply((_r,_o,i)=>({actions:[{op:'add',name:i===1?wrong:expected,foodId:'other',grams:150,kcal100:120,protein100:10,fat100:8,carbs100:2}],reply:'Оценка'}));
+  await x.send(text);assert.equal(x.requests.length,2);assert.deepEqual(x.requests[0].knownDishes,[]);
+  assert.equal(x.entries().length,1);assert.notEqual(x.entries()[0].dishId,'other');assert.equal(x.entries()[0].k,180);
+ }
+});
+test('an explicit single weight is recomputed without paying for another model response',async()=>{
+ const x=setup({},true);
+ x.reply({actions:[{op:'add',name:'Картофель тушёный',grams:150,kcal100:100,protein100:2,fat100:3,carbs100:16}],reply:'Оценка'});
+ await x.send('Картофель тушёный 120 г');
+ assert.equal(x.requests.length,1);assert.deepEqual(x.entries().map(e=>[e.g,e.k]),[[120,120]]);
+});
+test('per-piece weights, decimals, percentages and requested exclusions retain their meaning',async()=>{
+ const x=setup({},true);
+ x.reply((_r,_o,i)=>({actions:[{...plainEggs,name:'Сырники',count:2,unitGrams:75,grams:i===1?75:150}],reply:'Оценка'}));
+ await x.send('Сырники 2 шт. по 75 г');assert.equal(x.requests.length,2);assert.equal(x.entries()[0].g,150);assert.equal(x.entries()[0].pieces,2);
+ assert.equal(x.run("FoodCheck.portion('0,2 кг творога 1%').weight"),200);
+ assert.equal(x.run("FoodCheck.portion('половина порции 200 г').weight"),0);
+ assert.equal(x.run("FoodCheck.sameRecipe('Яйца без желтка','Яйца жареные')"),false);
+});
+test('a correction quoting an old composition requires one full edit and recalculates the same record',async()=>{
+ const e={id:'old-entry',m:'b',n:mixedEggs,g:90,k:135,p:12,f:10,c:1},key=date+'|b';
+ const x=setup({log:{[date]:[e]},hist:{[key]:[{r:'me',t:'3 яйца жареных.'},{r:'ai',lbl:'Добавлено',ids:[e.id],t:'Добавлено 3 яйца жареных (150 г)'}]}},true);
+ x.reply((_r,_o,count)=>({actions:[count===1?plainEggs:count===2?{op:'edit',id:e.id,name:plainEggs.name,grams:150,count:3,unitGrams:50}:{...plainEggs,op:'edit',id:e.id}],reply:'Приблизительная пищевая ценность'}));
+ await x.send(eggCorrection);
+ assert.equal(x.requests.length,3);assert.deepEqual(x.requests[0].knownDishes,[]);
+ assert.doesNotMatch(x.requests[0].history.at(-1).text,/Добавлено 3 яйца/);
+ assert.equal(x.entries().length,1);assert.equal(e.id,'old-entry');
+ assert.deepEqual([e.n,e.g,e.pieces,e.k],[plainEggs.name,150,3,270]);assert.equal(x.state.hist[key].at(-1).lbl,'Исправлено');
+});
+test('contradictory quantity, weight, totals or gross energy mismatch are retried before writing once',async()=>{
+ for(const [bad,reply] of [
+  [{count:5,unitGrams:30},''],[{unitGrams:30},''],[{name:'Яйца жареные 5 шт.'},''],
+  [{grams:90,unitGrams:30},'Добавлено 3 яйца жареных (150 г)'],[{kcal:135},''],[{kcal100:10},'']
+ ]){
+  const x=setup({},true);
+  x.reply((_r,_o,i)=>({actions:[i===1?{...plainEggs,...bad}:plainEggs],reply:i===1?reply:'Оценка'}));
+  await x.send('Три жареных яйца');
+  assert.equal(x.requests.length,2,JSON.stringify(bad));assert.equal(x.entries().length,1);assert.equal(x.entries()[0].k,270);
+ }
+});
+test('a complete mixed request uses literal portions, repeats as a unit and never stores the rejected part',async()=>{
+ const x=setup({},true),rice={op:'add',name:'Рис варёный',inputText:'рис 100 г',grams:100,kcal100:130,protein100:3,fat100:.3,carbs100:28};
+ x.reply((_r,_o,count)=>({actions:[{...plainEggs,inputText:'3 яйца жареных'}, {...rice,grams:count===1?150:100}],reply:'Оценка'}));
+ await x.send('3 яйца жареных и рис 100 г');
+ assert.equal(x.requests.length,2);assert.deepEqual(x.entries().map(e=>[e.g,e.k,e.pieces]),[[150,270,3],[100,130,undefined]]);
+ assert.ok(x.snapshots.every(s=>!s.log[date]?.length||s.log[date].length===2));
+});
+test('an explicitly requested yolk split remains possible and unrelated recipe IDs cannot override a new meal',async()=>{
+ const x=setup({foods:[{id:'special',n:'Омлет с сыром',custom:true,k:300,p:10,f:25,c:6}]},true);
+ x.reply({actions:[{...plainEggs,name:mixedEggs,count:5,unitGrams:30}],reply:'Оценка'});
+ await x.send('Жареные яйца, 2 с желтком и 3 без');assert.equal(x.entries()[0].n,mixedEggs);
+ x.reply({actions:[{...plainEggs,name:'Омлет',foodId:'special'}],reply:'Оценка'});
+ await x.send('Омлет 150 г');assert.deepEqual(x.requests.at(-1).knownDishes,[]);
+ assert.equal(x.entries().at(-1).k,270);assert.notEqual(x.entries().at(-1).dishId,'special');
+});
+test('repeated invalid estimates leave the diary and all saved recipes untouched',async()=>{
+ const x=setup({},true);x.reply({actions:[{...plainEggs,name:mixedEggs}],reply:'Оценка'});
+ await x.send('3 яйца жареных.');assert.equal(x.requests.length,3);
+ assert.equal(x.entries().length,0);assert.equal(x.state.foods.length,0);assert.equal(x.state.hist[date+'|b'][0].t,'3 яйца жареных.');
+});
 
 const cheeseLabel={basisGrams:100,energy:930,energyUnit:'kJ',protein:5,fat:22.5,carbs:.5};
 const labeledCheese={actions:[{op:'add',name:'Кремчиз',grams:40,kcal100:930,protein100:5,fat100:22.5,carbs100:.5,label:cheeseLabel}],reply:'По этикетке'};

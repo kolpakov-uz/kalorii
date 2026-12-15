@@ -269,16 +269,17 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <script src="food-request.js?v=retry3"></script>
 <script src="food-tasks.js?v=tasks1"></script>
 <script src="chat-text.js?v=native3"></script>
-<script src="nutrition.js?v=ai-first1"></script>
+<script src="nutrition.js?v=portion2"></script>
+<script src="food-check.js?v=portion2"></script>
 <script src="nutrition-seed.js?v=nutrition1"></script>
 <script src="food-weight-seed.js?v=weight1"></script>
 <script src="food-weight.js?v=ai-first1"></script>
 <script src="nutrition-ui.js?v=batch2"></script>
 <link rel="stylesheet" href="nutrition.css?v=batch2">
-<script src="dish-catalog.js?v=nutrition1"></script>
+<script src="dish-catalog.js?v=portion2"></script>
 <script src="my-dishes.js?v=nutrition1"></script>
 <link rel="stylesheet" href="my-dishes.css?v=dishes1">
-<script src="diary-backup.js?v=weight1"></script>
+<script src="diary-backup.js?v=portion2"></script>
 <script src="diary-transfer.js"></script>
 <script src="notifications.js"></script>
 <script src="telegram-access.js?v=browser1"></script>
@@ -401,13 +402,13 @@ function freq(m){return DishCatalog.frequent(S,m)}
 function drawFq(){FQ=freq(meal);const list=$('#fq');if(!list)return;list.innerHTML=FQ.length?FQ.map((e,i)=>`<button data-dish="${e.id}" onclick="quick(${i},event)" onpointerdown="MyDishes.press(event,'${e.id}')" onpointerup="MyDishes.release()" onpointercancel="MyDishes.release()" onpointermove="MyDishes.move(event)" oncontextmenu="event.preventDefault();MyDishes.actions('${e.id}')" aria-label="Добавить ${esc(e.n)}. Удерживайте для настройки.">${esc(e.n)}</button>`).join(''):'<small>Блюда появятся после 10 записей. Можно закрепить их в «Моих блюдах».</small>';MyDishes.refreshActions()}
 function pushH(m,k){(S.hist[k]=S.hist[k]||[]).push(m);const history=S.hist[k];if(history.length>40){const active=new Set([...foodJobs.values()].filter(job=>job.key===k&&job.busy).map(job=>job.thread));S.hist[k]=history.filter((message,index)=>index>=history.length-40||active.has(message.thread))}save()}
 function pills(i){return `<div class="pl4">${[['🔥','Калории',i.k,''],['🥩','Белки',i.p,' г'],['🥑','Жиры',i.f,' г'],['🍞','Углеводы',i.c,' г']].map(([e,l,v,u],j)=>`<span style="animation-delay:${j*90}ms"><i>${e}</i><small>${l}</small><b>${v}${u}</b></span>`).join('')}</div>`}
-function resHtml(ids,day,m,lbl){const L=items(day).filter(x=>ids.includes(x.id));return L.map(i=>`<div class="rc"><div class="rt2"><div><b>${esc(i.n)}</b><small>${i.g} г</small></div><button class="x" aria-label="Удалить" onclick="rmE('${i.id}',this)">×</button></div>${pills(i)}${i.weightBasis?`<div class="weight-basis"><span>${esc(FoodWeight.label(i.weightBasis))}${i.weightBasis.source==='habit'?' · по привычке':''}</span><button type="button" onclick="NutritionUI.edit('${day}','${i.id}')">Изменить</button></div>`:''}</div>`).join('')+(L.length>1?`<small class="ok">Итого: ${L.reduce((a,x)=>a+x.k,0)} ккал</small>`:'')+`<small class="ok">✓ ${lbl||'Добавлено'} · ${MEALS.find(x=>x[0]==m)[1]}</small>`}
+function resHtml(ids,day,m,lbl){const L=items(day).filter(x=>ids.includes(x.id));return L.map(i=>`<div class="rc"><div class="rt2"><div><b>${esc(i.n)}</b><small>${i.pieces?esc(i.pieces)+" шт. · ":""}${i.g} г</small></div><button class="x" aria-label="Удалить" onclick="rmE('${i.id}',this)">×</button></div>${pills(i)}${i.weightBasis?`<div class="weight-basis"><span>${esc(FoodWeight.label(i.weightBasis))}${i.weightBasis.source==='habit'?' · по привычке':''}</span><button type="button" onclick="NutritionUI.edit('${day}','${i.id}')">Изменить</button></div>`:''}</div>`).join('')+(L.length>1?`<small class="ok">Итого: ${L.reduce((a,x)=>a+x.k,0)} ккал</small>`:'')+`<small class="ok">✓ ${lbl||'Добавлено'} · ${MEALS.find(x=>x[0]==m)[1]}</small>`}
 function msgHtml(m){
  const text=(h,sent=false)=>typeof ChatText==='undefined'?h:ChatText.markup(h,sent);
  if(m.r==='me'){const photo=m.img?`<img class="ph" alt="" src="${m.img}">`:'';return `<div class="bub me">${photo}${m.t?.trim()?text(esc(m.t),true):''}</div>`}
  const job=foodJobs.get(m.lbl);
  if(job)return `<div class="bub ai" id="${job.id}">${foodJobContent(job)}</div>`;
- if(m.ids?.length)return `<div class="bub ai">${resHtml(m.ids,cur(),meal,m.lbl)}${m.t?`<small class="ok" style="color:var(--ink)">${esc(m.t)}</small>`:''}</div>`;
+ if(m.ids?.length){const note=foodNote(m.t);return `<div class="bub ai">${resHtml(m.ids,cur(),meal,m.lbl)}${note?`<small class="ok" style="color:var(--ink)">${esc(note)}</small>`:''}</div>`;}
  return `<div class="bub ai">${text(esc(m.t||''))}</div>`;
 }
 function loadHist(){FoodTasks.prepare(S.hist[hk()]||[]);restoreFoodJobs(cur(),meal);const c=$('#am'),H=(S.hist[hk()]||[]).filter(m=>m.r=='me'||m.t||(m.ids||[]).some(id=>items(cur()).some(x=>x.id==id))),L=items(cur()).filter(x=>x.m==meal),ref=new Set(H.flatMap(m=>m.ids||[])),un=L.filter(x=>!ref.has(x.id)),h=(un.length?[{ids:un.map(x=>x.id)}]:[]).concat(H);
@@ -440,11 +441,17 @@ function parseGrams(text,requireSingle=false){
 function normKey(t){t=t.toLowerCase().replace(/(?:съел[аи]?|только|ела)\s+(?:около\s+)?\d{1,3}\s*%/g,' ').replace(/\d{1,3}\s*%\s*от(?=\s|$)/g,' ').replace(/\d+(?:[.,]\d+)?\s*(?:кг|г|гр|грамм[а-я]*|g|мл|шт[а-я]*)(?=\s|$|[,.;])/g,' ');return t.replace(/(\d)\s*%/g,'$1%').split(/[\s,.;:()!?]+/).filter(w=>w&&!NSTOP.has(w)&&!/^\d+([.,]\d+)?$/.test(w)).join(' ')}
 const cl=(v,m)=>Math.min(m,Math.max(0,+v||0));
 function lastEntry(day,mk){const L=items(day).filter(x=>x.m==mk);return L.length?L.at(-1):null}
-function scaleEntry(e,g){const f=g/e.g;for(const k of ['k','p','f','c'])e[k]=R(e.per100?e.per100[k]*g/100:e[k]*f);e.g=g}
+function scaleEntry(e,g){if(g!==e.g)delete e.pieces;const f=g/e.g;for(const k of ['k','p','f','c'])e[k]=R(e.per100?e.per100[k]*g/100:e[k]*f);e.g=g}
 function localEdit(e,pf,pg,text,day){if(DEL.test(text)){S.log[day]=items(day).filter(x=>x.id!=e.id);save();render();return{ids:[],msg:'Удалено: '+e.n}}scaleEntry(e,Math.max(1,Math.round(pf?e.g*pf:pg)));save();render();return{ids:[e.id],lbl:'Исправлено'}}
 function fromCache(c,pf,pg,text,day,mk,commit=true){const g=Math.max(1,Math.round((pg||c.g)*(pf||1))),id=addEntry({m:mk,n:c.n,g,k:R(c.k*g/100),p:R(c.p*g/100),f:R(c.f*g/100),c:R(c.c*g/100),per100:{k:c.k,p:c.p,f:c.f,c:c.c},nutritionOrigin:c.origin||'estimate',nutritionCached:true,...(c.dishId?{dishId:c.dishId}:{}),...(c.weightBasis?{weightBasis:{...c.weightBasis}}:{})},text,day,commit);return{ids:[id],lbl:'Добавлено',reply:c.origin==='estimate'?'Приблизительная пищевая ценность.':''}}
 function normAct(a){if(!a||typeof a!='object')return null;const T={add_food:'add',edit_food:'edit',delete_food:'delete'},op=a.op||T[a.type]||((a.name||a.n)&&a.type==null?'add':null);if(!op)return null;const r={...a,op};if(op=='add'){const g=+a.grams||+a.g||100;r.name=a.name||a.n;r.grams=g;[['kcal100','kcal'],['protein100','protein'],['fat100','fat'],['carbs100','carbs']].forEach(([p,t])=>{if(r[p]==null&&a[t]!=null)r[p]=(+a[t]||0)/g*100})}return r}
-function foodResponse(raw,day,allowedIds,query){
+function foodNote(text){
+ // The card is live, including after later edits. A second numerical summary
+ // from an earlier model response would become stale.
+ const value=String(text||'').trim();
+ return /\d|добавлен|добавил|записал|исправил|внесено/i.test(value)?'':value;
+}
+function foodResponse(raw,day,allowedIds,query,photo=false){
  const response=JSON.parse(raw.replace(/```json|```/g,'').trim());
  if(!response||typeof response!=='object'||Array.isArray(response))throw FoodRequest.invalid();
  const source=Array.isArray(response.actions)?response.actions:Array.isArray(response.items)?response.items.map(item=>({...item,op:'add'})):null;
@@ -477,6 +484,9 @@ function foodResponse(raw,day,allowedIds,query){
   if(!reply||vagueFailure||/(записал|записан|добавил|добавлен|внес|внёс)/i.test(reply))throw FoodRequest.invalid();
  }
  if(typeof Nutrition!=='undefined'&&query&&actions.length===1&&actions[0].op==='add'){const product=Nutrition.parse(query);if(product&&!Nutrition.compatible(product.n,actions[0].name,true))throw FoodRequest.invalid()}
+ const records=items(day).filter(e=>allowedIds?.includes(e.id));
+ if(!photo)FoodCheck.alignWeight(query,actions);
+ if(!FoodCheck.consistent(query,actions,response.reply,records,photo,S.foods))throw FoodRequest.invalid();
  return {...response,actions};
 }
 function applyDish(o,day,mk,text,key,photoGrams=null,commit=true,photoEvidence=false){const A=(Array.isArray(o.actions)?o.actions:(Array.isArray(o.items)?o.items.map(x=>({op:'add',name:x.name,grams:x.grams,kcal100:(+x.kcal||0)/(+x.grams||100)*100,protein100:(+x.protein||0)/(+x.grams||100)*100,fat100:(+x.fat||0)/(+x.grams||100)*100,carbs100:(+x.carbs||0)/(+x.grams||100)*100})):[])).map(normAct).filter(Boolean),ids=[],adds=A.filter(x=>x.op=='add').length;let ne=0,nd=0,na=0;
@@ -485,14 +495,20 @@ function applyDish(o,day,mk,text,key,photoGrams=null,commit=true,photoEvidence=f
    if(a.weightRow){const result=fromCache(a.weightRow,null,a.weightRow.g,text,day,mk,false);ids.push(...result.ids);FoodWeight.confirm(S,items(day).find(e=>e.id===result.ids[0]));na++;continue}
    const requestedGrams=adds===1&&photoGrams?photoGrams:+a.grams||100;
    const g=Math.round(Math.min(3000,Math.max(1,requestedGrams))),n=String(a.name||text||'Блюдо').slice(0,60);
-   let known=(a.foodId&&DishCatalog.find(S,a.foodId))||DishCatalog.match(S,n);
+   const source=FoodCheck.fragment(text,a,A.length===1);
+   const pieces=FoodCheck.portion(source).count;
+   const matches=d=>d&&!d.hidden&&FoodCheck.sameRecipe(n,d.n);
+   let known=a.foodId&&DishCatalog.find(S,a.foodId);
+   if(!matches(known))known=DishCatalog.match(S,n);
+   if(!matches(known))known=null;
    if(known&&typeof Nutrition!=='undefined'&&(!Nutrition.compatible(n,known.n)||Nutrition.parse(text)&&!Nutrition.compatible(Nutrition.parse(text).n,known.n,true)))known=null;
-   const manual=known?.custom&&!known.hidden&&!(typeof Nutrition!=='undefined'&&Nutrition.emptyFood(known));
+   const allowManual=(photoEvidence&&!source)||photoEvidence&&!!a.label||FoodCheck.sameRecipe(source,n);
+   const manual=allowManual&&known?.custom&&!known.hidden&&!(typeof Nutrition!=='undefined'&&Nutrition.emptyFood(known));
    const cached=!photoEvidence&&typeof Nutrition!=='undefined'&&!CORR.test(text)?Nutrition.lookup(S,n+' 100 г'):null;
-   const reference=cached&&['manual','usda','off'].includes(cached.origin)?cached:null;
+   const reference=cached&&FoodCheck.sameRecipe(n,cached.n)&&(cached.origin==='manual'?allowManual:['usda','off'].includes(cached.origin))?cached:null;
    const values=manual?known:reference;
    const k1=cl(values?values.k:a.kcal100,950),p1_=cl(values?values.p:a.protein100,100),f1_=cl(values?values.f:a.fat100,100),c1=cl(values?values.c:a.carbs100,100);
-   const entry={m:mk,n,g,k:R(k1*g/100),p:R(p1_*g/100),f:R(f1_*g/100),c:R(c1*g/100),per100:{k:k1,p:p1_,f:f1_,c:c1},nutritionOrigin:manual?'manual':'estimate',...(known?{dishId:known.id}:{})};
+   const entry={m:mk,n,g,...(pieces?{pieces}:{}),k:R(k1*g/100),p:R(p1_*g/100),f:R(f1_*g/100),c:R(c1*g/100),per100:{k:k1,p:p1_,f:f1_,c:c1},nutritionOrigin:manual?'manual':'estimate',...(known?{dishId:known.id}:{})};
    ids.push(addEntry(entry,adds===1?text:'',day,commit));na++;
    if(key&&adds==1)S.dc[key]={n,g,k:k1,p:p1_,f:f1_,c:c1,dishId:entry.dishId};
   }
@@ -501,21 +517,32 @@ function applyDish(o,day,mk,text,key,photoGrams=null,commit=true,photoEvidence=f
    const g=a.grams!=null?Math.round(Math.min(3000,Math.max(1,+a.grams))):e.g;
    const valuesChanged=['kcal100','protein100','fat100','carbs100'].some(k=>a[k]!=null);
    const base=e.per100||{k:e.k/e.g*100,p:e.p/e.g*100,f:e.f/e.g*100,c:e.c/e.g*100};
-   if(a.name){if(DishCatalog.normalize(a.name)!==DishCatalog.normalize(e.n))delete e.dishId;e.n=String(a.name).slice(0,60)}
+   if(a.name){if(DishCatalog.normalize(a.name)!==DishCatalog.normalize(e.n)){delete e.dishId;delete e.pieces;delete e.weightBasis;delete e.nutritionCached;}e.n=String(a.name).slice(0,60)}
    if(valuesChanged){
     const manual=/на\s*100\s*(?:г|гр|грамм)/i.test(text)&&/(ккал|калори|белк|жир|углевод|кбжу)/i.test(text);
-    const saved=DishCatalog.find(S,e.dishId)||DishCatalog.match(S,e.n);
+    const candidate=DishCatalog.find(S,e.dishId)||DishCatalog.match(S,e.n);
+    const saved=candidate&&FoodCheck.sameRecipe(e.n,candidate.n)?candidate:null;
     e.per100={k:cl(a.kcal100??base.k,950),p:cl(a.protein100??base.p,100),f:cl(a.fat100??base.f,100),c:cl(a.carbs100??base.c,100)};
     if(saved?.custom&&!manual&&!(typeof Nutrition!=='undefined'&&Nutrition.emptyFood(saved)))e.per100={k:saved.k,p:saved.p,f:saved.f,c:saved.c};
     if(typeof Nutrition!=='undefined')Nutrition.remember(S,{n:e.n,...e.per100},'',manual?'manual':'estimate');
     if(manual&&saved)Object.assign(saved,e.per100,{custom:true});
     e.nutritionOrigin=manual||saved?.custom?'manual':'estimate';
    }
-   scaleEntry(e,g);DishCatalog.record(S,e);ids.push(e.id);ne++;
+   scaleEntry(e,g);
+   const pieces=FoodCheck.portion(FoodCheck.fragment(text,a,A.length===1)).count;
+   if(pieces)e.pieces=pieces;
+   DishCatalog.record(S,e,{accept:d=>FoodCheck.sameRecipe(e.n,d.n)});ids.push(e.id);ne++;
   }
   else if(a.op=='delete'){const e=items(day).find(x=>x.id==a.id);if(!e)continue;S.log[day]=items(day).filter(x=>x.id!=a.id);nd++}}
  if(commit){save();render()}return{ids,lbl:ne&&!na?'Исправлено':'Добавлено',msg:nd&&!ids.length?'Запись удалена':'',reply:String(o.reply||'')}}
-function knownDishes(query=''){DishCatalog.init(S);const tokens=n=>DishCatalog.normalize(n).split(' ').filter(w=>w.length>2&&!/^\d/.test(w)).map(w=>w.slice(0,4)),words=new Set(tokens(query)),score=d=>[d.n,...d.aliases||[]].reduce((v,n)=>Math.max(v,tokens(n).filter(w=>words.has(w)).length),0);return S.foods.filter(d=>!d.hidden&&score(d)>0).sort((a,b)=>score(b)-score(a)||Number(b.pinned)-Number(a.pinned)).slice(0,8).map(dish=>({id:dish.id,n:dish.n,aliases:(dish.aliases||[]).slice(0,3)}))}
+function knownDishes(query=''){
+ DishCatalog.init(S);
+ // Avoid feeding previous amounts and loosely matching aliases back to the AI.
+ if(!query||CORR.test(query))return [];
+ return S.foods.filter(d=>!d.hidden&&FoodCheck.sameRecipe(query,d.n)&&!FoodCheck.portion(d.n).count&&!FoodCheck.portion(d.n).weight)
+  .sort((a,b)=>Number(b.pinned)-Number(a.pinned)).slice(0,8)
+  .map(d=>({id:d.id,n:d.n,aliases:[]}));
+}
 function foodRecords(day,mk,thread){const ids=new Set((S.hist[day+'|'+mk]||[]).filter(message=>message.thread===thread).flatMap(message=>message.ids||[]));return items(day).filter(entry=>entry.m===mk&&ids.has(entry.id))}
 function foodCtx(day,mk,thread){const L=thread?foodRecords(day,mk,thread):[],habits=typeof FoodWeight==='undefined'?'':Object.keys(FoodWeight.groups).filter(g=>FoodWeight.count(S,g)>=5).map(g=>`${FoodWeight.groups[g]}: ${FoodWeight.habit(S,g).basis==='raw'?'до приготовления':'готовый вес'}`).join('; ');return `Дата: ${day}. Приём пищи: ${MEALS.find(x=>x[0]==mk)[1]}. Записи только этой задачи (id: название, г, ккал): ${L.map(x=>`${x.id}: ${x.n}, ${x.g} г, ${x.k} ккал`).join('; ')||'нет'}. Не изменяй записи других задач.`+(habits?'\nПодтверждённые привычки веса (явное указание в сообщении важнее): '+habits:'')}
 function foodHistory(day,mk,newPhoto,before=Infinity,thread,requestText=''){
@@ -529,7 +556,7 @@ function foodHistory(day,mk,newPhoto,before=Infinity,thread,requestText=''){
  return history.map(message=>{
   const role=message.r==='me'?'user':'model';
   const records=items(day).filter(entry=>(message.ids||[]).includes(entry.id));
-  const text=role==='model'&&records.length?'Запись выполнена: '+JSON.stringify(records)+(message.t?'\n'+message.t:''):message.t||'';
+  const text=role==='model'&&records.length?'Запись выполнена: '+JSON.stringify(records):message.t||'';
   const result={role,text};
   if(message===photo){
    const cached=foodPhotoImages.get(message);
@@ -585,9 +612,9 @@ async function runFoodJob(job){
   const allowedIds=foodRecords(job.day,job.meal,job.thread).map(entry=>entry.id);
   let response=job.response||await FoodRequest.run((signal,attempt,previousError)=>{
    if(previousError?.kind==='invalid_response'||previousError?.name==='SyntaxError')job.outputTokens=Math.min(6400,(job.outputTokens||1600)*2);
-   const request=job.outputTokens?{...job.request,outputTokens:job.outputTokens}:job.request;
+   const request=job.outputTokens?{...job.request,outputTokens:job.outputTokens,knownDishes:[],recheck:true}:job.request;
    return callAPI(request,{signal});
-  },raw=>foodResponse(raw,job.day,allowedIds,job.text),status=>{job.status=status;paintFoodJob(job)});
+  },raw=>foodResponse(raw,job.day,allowedIds,job.text,job.photoEvidence),status=>{job.status=status;paintFoodJob(job)});
   if(typeof FoodWeight!=='undefined'&&!job.photoEvidence&&response.actions.length&&response.actions.every(a=>a.op==='add')){
    job.response=response;
    const plan=FoodWeight.actions(S,job.text,response.actions);
@@ -608,7 +635,7 @@ async function runFoodJob(job){
   }
   job.notice.ids=result.ids;
   job.notice.lbl=result.lbl;
-  job.notice.t=result.ids.length?result.reply:result.msg||result.reply;
+  job.notice.t=result.ids.length?foodNote(result.reply):result.msg||result.reply;
   if(save()===false){Object.assign(S,previous);job.notice.ids=[];job.notice.lbl=job.id;throw Object.assign(new Error('save_failed'),{kind:'save_failed',retryable:false})}
   if(result.ids.length)for(const [id,previousJob] of foodJobs)if(id!==job.id&&!previousJob.busy&&previousJob.key===job.key&&previousJob.thread===job.thread){previousJob.notice.lbl='Уточнено';previousJob.notice.t='Расчёт продолжен в уточнении ниже.';foodJobs.delete(id)}
   foodJobs.delete(job.id);if(typeof NutritionUI!=='undefined')NutritionUI.schedule();refreshFoodView();
@@ -717,9 +744,9 @@ function toBot(s){scrollTo({top:document.body.scrollHeight,behavior:s?'smooth':'
 function vCoach(){return `<div class="cw"><h1>ИИ-тренер</h1><p class="sub">Знает вашу норму и рацион за сегодня</p><div class="msgs" id="chat">${S.chat.length?S.chat.map(m=>`<div class="bub ${m.role=='user'?'me':'ai'}">${typeof ChatText==='undefined'?esc(m.content):ChatText.markup(esc(m.content),m.role=='user')}</div>`).join(''):'<div class="bub ai">Привет! Подскажу, что съесть, чтобы уложиться в норму, и разберу ваш день.</div>'}</div></div><div class="comp"><div class="chips">${CH.map((t,i)=>`<button onclick="ask(CH[${i}])">${t}</button>`).join('')}</div><div class="send"><div id="ci" class="ce" contenteditable="${OWNKB()?'false':'plaintext-only'}" onclick="kbOpen(this,event)" role="textbox" aria-multiline="true" aria-label="Вопрос тренеру" data-ph="Ваш вопрос…" oninput="gr(this)"></div>${voiceButton('ci')}<button class="sb" aria-label="Отправить" onpointerdown="event.preventDefault()" onclick="ask()" disabled><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`}
 function local(){const n=norm(S.profile),d=tot(today()),l=n.k-d.k,pl=n.p-d.p;return `Сегодня съедено ${d.k} из ${n.k} ккал. `+(l>0?`Осталось ${l} ккал`+(pl>10?` и ещё около ${R(pl)} г белка — подойдут творог, куриная грудка или яйца.`:'.'):`Норма превышена на ${-l} ккал — на ужин лучше лёгкий белковый вариант и овощи.`)+'\n\nЭто упрощённый совет без ИИ: полноценные ответы появятся после подключения вашего API.'}
 function saveFood(n,g,k,p,f,c,d,entry){
- const food=DishCatalog.record(S,entry||{n,g,k,p,f,c,m:meal},{foodId:entry?.dishId,alias:d||''});
+ const food=DishCatalog.record(S,entry||{n,g,k,p,f,c,m:meal},{foodId:entry?.dishId,alias:d&&FoodCheck.sameRecipe(n,d)?d:'',accept:saved=>FoodCheck.sameRecipe(n,saved.n)});
  if(typeof Nutrition!=='undefined'&&entry&&!entry.nutritionCached){
-  if(food?.custom&&!(typeof Nutrition!=='undefined'&&Nutrition.emptyFood(food))){entry.per100={k:food.k,p:food.p,f:food.f,c:food.c};entry.nutritionOrigin='manual';for(const key of ['k','p','f','c'])entry[key]=R(entry.per100[key]*entry.g/100)}
+  if(!entry.nutritionOrigin&&food?.custom&&!Nutrition.emptyFood(food)){entry.per100={k:food.k,p:food.p,f:food.f,c:food.c};entry.nutritionOrigin='manual';for(const key of ['k','p','f','c'])entry[key]=R(entry.per100[key]*entry.g/100)}
   const per100=entry.per100||{k:k/g*100,p:p/g*100,f:f/g*100,c:c/g*100};
   Nutrition.remember(S,{n,...per100},d||'',entry.nutritionOrigin==='manual'?'manual':'estimate');if(typeof NutritionUI!=='undefined')NutritionUI.schedule();
  }
@@ -731,7 +758,7 @@ function applyActions(L){const out=[];if(!Array.isArray(L)||!L.length)return out
  const num=(v,a,b)=>{v=+v;return isFinite(v)?Math.min(b,Math.max(a,v)):0},tm=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v||'')?v:null,id=()=>Date.now()+Math.random().toString(36).slice(2,6),vd=v=>/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v||'')&&v<=today()&&v>='2020-01-01'?v:null,find=q=>{for(const dd in S.log){const x=S.log[dd].find(y=>y.id==q);if(x)return[dd,x]}return null};
  L.slice(0,6).forEach(a=>{try{const d=vd(a.date)||cur(),T=items(d);S.log[d]=T;switch(a.type){
  case 'add_food':{const m=['b','l','d','s'].includes(a.meal)?a.meal:'s',n=String(a.name||'Блюдо').slice(0,60),g=R(num(a.grams,1,5000))||100,k=R(num(a.kcal,0,5000)),p=R(num(a.protein,0,500)),f=R(num(a.fat,0,500)),c=R(num(a.carbs,0,800));T.push({id:id(),m,n,g,k,p,f,c});saveFood(n,g,k,p,f,c,'',T.at(-1));out.push(`Добавлено: ${n} — ${k} ккал`);break}
- case 'edit_food':{const f0=find(a.id),i=f0&&f0[1];if(!i)break;const M={name:'n',grams:'g',kcal:'k',protein:'p',fat:'f',carbs:'c'};for(const q in M)if(a[q]!==undefined)i[M[q]]=q=='name'?String(a[q]).slice(0,60):R(num(a[q],0,5000));out.push(`Изменено: ${i.n}`);break}
+ case 'edit_food':{const f0=find(a.id),i=f0&&f0[1];if(!i)break;if(a.grams!==undefined||a.name!==undefined)delete i.pieces;const M={name:'n',grams:'g',kcal:'k',protein:'p',fat:'f',carbs:'c'};for(const q in M)if(a[q]!==undefined)i[M[q]]=q=='name'?String(a[q]).slice(0,60):R(num(a[q],0,5000));out.push(`Изменено: ${i.n}`);break}
  case 'delete_food':{const f0=find(a.id);if(!f0)break;const i=f0[1];S.log[f0[0]]=S.log[f0[0]].filter(x=>x.id!=a.id);out.push(`Удалено: ${i.n}`);break}
  case 'move_food':{const f0=find(a.id),to=vd(a.date);if(!f0||!to)break;S.log[f0[0]]=S.log[f0[0]].filter(x=>x.id!=a.id);S.log[to]=items(to);S.log[to].push(f0[1]);out.push(`Перенесено: ${f0[1].n} → ${fd(to)}`);break}
  case 'move_day':{const fr=vd(a.from),to=vd(a.to);if(!fr||!to||fr==to)break;const A=items(fr),mv=A.filter(x=>!a.meal||x.m==a.meal);if(!mv.length)break;S.log[fr]=A.filter(x=>!mv.includes(x));S.log[to]=items(to).concat(mv);out.push(`Перенесено записей: ${mv.length} (${fd(fr)} → ${fd(to)})`);break}

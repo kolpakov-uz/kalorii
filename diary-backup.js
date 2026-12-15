@@ -17,7 +17,7 @@ const DiaryBackup=(()=>{
  const weightBasis=required(shape({group:weightGroup,variant:choice('white','brown','wheat','whole','plain','red','split','peeled','breast'),basis:choice('raw','cooked'),method:choice('raw','boiled','baked','braised'),source:choice('explicit','choice','habit')}),['group','variant','basis','method','source']);
  const confirmations=v=>Array.isArray(v)&&v.length>=1&&v.length<=5&&new Set(v).size===v.length?v.map(id):fail();
  const weightHabit=required(shape({basis:choice('raw','cooked'),confirmations}),['basis','confirmations']);
- const macros={k:num,p:num,f:num,c:num},food=required(shape({id,n:text,g:num,m:choice('b','l','d','s'),dishId:id,per100:required(shape(macros),['k','p','f','c']),nutritionOrigin:choice('manual','estimate','usda','off'),nutritionCached:bool,weightBasis,...macros}),['id','n','g','m','k','p','f','c']);
+ const macros={k:num,p:num,f:num,c:num},food=required(shape({id,n:text,g:num,pieces:num,m:choice('b','l','d','s'),dishId:id,per100:required(shape(macros),['k','p','f','c']),nutritionOrigin:choice('manual','estimate','usda','off'),nutritionCached:bool,weightBasis,...macros}),['id','n','g','m','k','p','f','c']);
  const savedFood=required(shape({id,n:text,d:text,g:num,aliases:array(text),meals:array(choice('b','l','d','s')),pinned:bool,hidden:bool,custom:bool,mergedInto:id,...macros}),['n','k','p','f','c']);
  const profile=required(shape({sex:choice('m','f'),a:num,h:num,w:num,act:num,goal:choice('lose','gain','abs','keep')}),['sex','a','h','w','act','goal']);
  const goal=required(shape({type:choice('abs','lose','arm','fat'),m:choice('waist','weight','arm','bf'),start:num,target:num,startDate:date}),['type','m','start','target','startDate']);

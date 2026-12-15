@@ -73,6 +73,10 @@ const DishCatalog=(()=>{
 
   function exact(index,name){
     const candidates=index.names.get(normalize(name));
+    if(candidates?.size>1){
+      const direct=[...candidates].filter(d=>normalize(d.n)===normalize(name));
+      if(direct.length===1)return direct[0];
+    }
     return candidates?.size===1?[...candidates][0]:null;
   }
 
@@ -164,6 +168,7 @@ const DishCatalog=(()=>{
     ensure(state);
     if(!usableEntry(entry))return null;
     let food=find(state,options.foodId)||find(state,entry.dishId)||match(state,entry.n);
+    if(food&&options.accept&&!options.accept(food))food=null;
     if(!food){
       food=create(entry,new Set(state.foods.map(item=>item.id)));
       state.foods.unshift(food);
