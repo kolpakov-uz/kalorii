@@ -246,6 +246,9 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 .food-dialog .grab{display:none}.food-dialog .ad{width:100%;max-width:680px;margin:0 auto}
 .food-dialog .adh,.food-dialog .seg,.food-dialog #fq,.food-dialog #pv,.food-dialog .cmp,.food-dialog .voice-status{flex-shrink:0}
 .food-progress{display:flex;align-items:center;gap:10px;line-height:1.5}.food-progress .dots{flex-shrink:0}.food-retry{display:block;margin-top:12px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--acc);font:700 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.food-diagnostic{display:flex;align-items:center;gap:7px;min-height:40px;max-width:100%;padding:7px 0 0;background:none;border:0;color:var(--mut);font:600 13px Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.food-diagnostic svg{flex:none}.food-diagnostic:active{color:var(--acc)}
+.food-report{display:block;box-sizing:border-box;width:100%;height:138px;background:var(--card);color:var(--ink);margin:8px 0 0;border:1px solid var(--line);border-radius:10px;padding:9px;font:16px/1.35 system-ui;resize:none;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 .food-reply{display:flex;flex-shrink:0;align-items:center;gap:8px;padding:8px 12px;margin-top:6px;border-left:3px solid var(--acc);border-radius:10px;background:var(--card);font-size:12px;color:var(--mut)}.food-reply[hidden]{display:none}.food-reply span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.food-reply .x{flex:none}
 @media(max-width:360px){.food-dialog .adh{flex-wrap:wrap;gap:8px}.food-dialog .adh h2{font-size:20px}.food-dialog .dchip{font-size:12px;padding:8px}.food-dialog .seg{margin-top:8px}}
 .access-link{display:block;text-align:center;text-decoration:none;color:var(--ink)}nav.tabs[hidden]{display:none}
@@ -266,11 +269,12 @@ button{transition:transform .12s ease,filter .12s,background .2s,opacity .2s}
 <script src="progress-data.js?v=flex7-1"></script>
 <script src="progress-ui.js?v=flex7-1"></script>
 <link rel="stylesheet" href="progress.css?v=flex7-1">
-<script src="food-request.js?v=retry3"></script>
+<script src="food-diagnostics.js?v=1"></script>
+<script src="food-request.js?v=diagnostics1"></script>
 <script src="food-tasks.js?v=tasks1"></script>
 <script src="chat-text.js?v=native3"></script>
-<script src="nutrition.js?v=portion2"></script>
-<script src="food-check.js?v=portion2"></script>
+<script src="nutrition.js?v=diagnostics1"></script>
+<script src="food-check.js?v=diagnostics1"></script>
 <script src="nutrition-seed.js?v=nutrition1"></script>
 <script src="food-weight-seed.js?v=weight1"></script>
 <script src="food-weight.js?v=ai-first1"></script>
@@ -453,40 +457,42 @@ function foodNote(text){
 }
 function foodResponse(raw,day,allowedIds,query,photo=false){
  const response=JSON.parse(raw.replace(/```json|```/g,'').trim());
- if(!response||typeof response!=='object'||Array.isArray(response))throw FoodRequest.invalid();
+ if(!response||typeof response!=='object'||Array.isArray(response))throw FoodRequest.invalid('shape');
  const source=Array.isArray(response.actions)?response.actions:Array.isArray(response.items)?response.items.map(item=>({...item,op:'add'})):null;
- if(!source)throw FoodRequest.invalid();
+ if(!source)throw FoodRequest.invalid('actions');
  const amount=value=>(typeof value==='number'||typeof value==='string'&&value.trim()!=='')&&Number.isFinite(Number(value))&&Number(value)>=0;
  const actions=source.map(action=>{
-  if(!action||typeof action!=='object')throw FoodRequest.invalid();
-  if(typeof Nutrition!=='undefined')try{action=Nutrition.normalizeAction(action)}catch{throw FoodRequest.invalid()}
-  for(const field of ['grams','g','kcal','protein','fat','carbs','kcal100','protein100','fat100','carbs100'])if(action[field]!=null&&!amount(action[field]))throw FoodRequest.invalid();
-  if(action.grams!=null&&Number(action.grams)<=0||action.g!=null&&Number(action.g)<=0)throw FoodRequest.invalid();
+  if(!action||typeof action!=='object')throw FoodRequest.invalid('action');
+  if(typeof Nutrition!=='undefined')try{action=Nutrition.normalizeAction(action)}catch{throw FoodRequest.invalid('label')}
+  for(const field of ['grams','g','kcal','protein','fat','carbs','kcal100','protein100','fat100','carbs100'])if(action[field]!=null&&!amount(action[field]))throw FoodRequest.invalid('number');
+  if(action.grams!=null&&Number(action.grams)<=0||action.g!=null&&Number(action.g)<=0)throw FoodRequest.invalid('grams');
   const normalized=normAct(action);
   if(normalized)delete normalized.weightRow;
-  if(!normalized||!['add','edit','delete'].includes(normalized.op))throw FoodRequest.invalid();
+  if(!normalized||!['add','edit','delete'].includes(normalized.op))throw FoodRequest.invalid('action');
   if(normalized.op==='add'){
-   if(typeof normalized.name!=='string'||!normalized.name.trim()||!amount(normalized.grams)||Number(normalized.grams)<=0)throw FoodRequest.invalid();
-   if(!['kcal100','protein100','fat100','carbs100'].every(field=>amount(normalized[field])))throw FoodRequest.invalid();
+   if(typeof normalized.name!=='string'||!normalized.name.trim())throw FoodRequest.invalid('name');
+   if(!amount(normalized.grams)||Number(normalized.grams)<=0)throw FoodRequest.invalid('grams');
+   for(const field of ['kcal','protein','fat','carbs'])if(!amount(normalized[field+'100']))throw FoodRequest.invalid('missing_'+field);
   }else{
-   if(typeof normalized.id!=='string'||!items(day).some(entry=>entry.id===normalized.id)||allowedIds&&!allowedIds.includes(normalized.id))throw FoodRequest.invalid();
-   if(normalized.op==='edit'&&!['name','grams','kcal100','protein100','fat100','carbs100'].some(field=>normalized[field]!=null))throw FoodRequest.invalid();
+   if(typeof normalized.id!=='string'||!items(day).some(entry=>entry.id===normalized.id)||allowedIds&&!allowedIds.includes(normalized.id))throw FoodRequest.invalid('target');
+   if(normalized.op==='edit'&&!['name','grams','kcal100','protein100','fat100','carbs100'].some(field=>normalized[field]!=null))throw FoodRequest.invalid('edit');
   }
   if(typeof Nutrition!=='undefined'&&normalized.op!=='delete'){
    const existing=items(day).find(entry=>entry.id===normalized.id),base=existing&&{n:existing.n,...(existing.per100||{k:existing.k/existing.g*100,p:existing.p/existing.g*100,f:existing.f/existing.g*100,c:existing.c/existing.g*100})};
-   if(!Nutrition.saneAction(normalized,base||{}))throw FoodRequest.invalid();
+   const issue=Nutrition.actionIssue(normalized,base||{});if(issue)throw FoodRequest.invalid(issue);
   }
   return normalized;
  });
  if(!actions.length){
   const reply=typeof response.reply==='string'?response.reply.trim():'';
   const vagueFailure=/^(?:не удалось (?:посчитать|подсчитать|рассчитать|обработать запрос)(?:[.,!…\s]+попробуйте (?:ещ[её] раз|позже))?|попробуйте (?:ещ[её] раз|позже))[.!…\s]*$/i.test(reply);
-  if(!reply||vagueFailure||/(записал|записан|добавил|добавлен|внес|внёс)/i.test(reply))throw FoodRequest.invalid();
+  if(!reply||vagueFailure||/(записал|записан|добавил|добавлен|внес|внёс)/i.test(reply))throw FoodRequest.invalid('empty_reply');
  }
- if(typeof Nutrition!=='undefined'&&query&&actions.length===1&&actions[0].op==='add'){const product=Nutrition.parse(query);if(product&&!Nutrition.compatible(product.n,actions[0].name,true))throw FoodRequest.invalid()}
+ if(typeof Nutrition!=='undefined'&&query&&actions.length===1&&actions[0].op==='add'){const product=Nutrition.parse(query);if(product&&!Nutrition.compatible(product.n,actions[0].name,true))throw FoodRequest.invalid('product')}
  const records=items(day).filter(e=>allowedIds?.includes(e.id));
  if(!photo)FoodCheck.alignWeight(query,actions);
- if(!FoodCheck.consistent(query,actions,response.reply,records,photo,S.foods))throw FoodRequest.invalid();
+ const issue=FoodCheck.issue(query,actions,response.reply,records,photo,S.foods);
+ if(issue)throw FoodRequest.invalid(issue);
  return {...response,actions};
 }
 function applyDish(o,day,mk,text,key,photoGrams=null,commit=true,photoEvidence=false){const A=(Array.isArray(o.actions)?o.actions:(Array.isArray(o.items)?o.items.map(x=>({op:'add',name:x.name,grams:x.grams,kcal100:(+x.kcal||0)/(+x.grams||100)*100,protein100:(+x.protein||0)/(+x.grams||100)*100,fat100:(+x.fat||0)/(+x.grams||100)*100,carbs100:(+x.carbs||0)/(+x.grams||100)*100})):[])).map(normAct).filter(Boolean),ids=[],adds=A.filter(x=>x.op=='add').length;let ne=0,nd=0,na=0;
@@ -568,7 +574,28 @@ function foodHistory(day,mk,newPhoto,before=Infinity,thread,requestText=''){
 }
 function foodJobContent(job){
  const status=`<span class="food-progress" role="status" aria-live="polite" aria-busy="${job.busy}">${job.busy?'<span class="dots"><i></i><i></i><i></i></span>':''}<span>${esc(job.busy?job.status:job.notice.t)}</span></span>`;
- return status+(job.busy?'':`<button class="food-retry" onclick="retryFood('${job.id}')">Продолжить расчёт</button>`);
+ if(job.busy)return status;
+ const retry=`<button class="food-retry" onclick="retryFood('${job.id}')">Продолжить расчёт</button>`;
+ const copy=job.report?`<button type="button" class="food-diagnostic" onclick="copyFoodReport(this,'${job.id}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>Скопировать диагностику</button>`:'';
+ return status+retry+copy;
+}
+async function copyFoodReport(button,id){
+ const job=foodJobs.get(id),report=job?.report;
+ if(!report||job.busy)return;
+ try{
+  await navigator.clipboard.writeText(report);
+  toast('Диагностика скопирована');
+ }catch{
+  if(!button.isConnected||job.busy||report!==job.report)return;
+  let field=button.parentElement.querySelector('.food-report');
+  if(!field){
+   field=document.createElement('textarea');field.className='food-report';field.readOnly=true;
+   field.setAttribute('aria-label','Диагностика ошибки');field.value=report;button.after(field);
+  }
+  field.focus();field.select();field.setSelectionRange(0,report.length);
+  field.scrollIntoView({block:'nearest'});
+  toast('Выделите отчёт и выберите «Скопировать»');
+ }
 }
 function paintFoodJob(job){const bubble=document.getElementById(job.id);if(bubble)bubble.innerHTML=foodJobContent(job)}
 function refreshFoodView(){if(!VOICE&&(typeof V==='undefined'||V!=='coach'))render()}
@@ -600,6 +627,8 @@ function restoreFoodJobs(day,selectedMeal){
 }
 async function runFoodJob(job){
  if(job.busy)return;
+ const diagnostics=globalThis.FoodDiagnostics?.session(job.photoEvidence);
+ job.report='';
  job.busy=true;job.status='В очереди на расчёт…';paintFoodJob(job);
  return foodQueue.run(job.id,job.key+'|'+job.thread,async()=>{
  job.status='Считаю КБЖУ…';paintFoodJob(job);
@@ -613,8 +642,9 @@ async function runFoodJob(job){
   let response=job.response||await FoodRequest.run((signal,attempt,previousError)=>{
    if(previousError?.kind==='invalid_response'||previousError?.name==='SyntaxError')job.outputTokens=Math.min(6400,(job.outputTokens||1600)*2);
    const request=job.outputTokens?{...job.request,outputTokens:job.outputTokens,knownDishes:[],recheck:true}:job.request;
-   return callAPI(request,{signal});
-  },raw=>foodResponse(raw,job.day,allowedIds,job.text,job.photoEvidence),status=>{job.status=status;paintFoodJob(job)});
+   diagnostics?.start();
+   return callAPI(request,{signal},diagnostics);
+  },raw=>foodResponse(raw,job.day,allowedIds,job.text,job.photoEvidence),status=>{job.status=status;paintFoodJob(job)},{onFailure:diagnostics?.failed});
   if(typeof FoodWeight!=='undefined'&&!job.photoEvidence&&response.actions.length&&response.actions.every(a=>a.op==='add')){
    job.response=response;
    const plan=FoodWeight.actions(S,job.text,response.actions);
@@ -641,6 +671,7 @@ async function runFoodJob(job){
   foodJobs.delete(job.id);if(typeof NutritionUI!=='undefined')NutritionUI.schedule();refreshFoodView();
   if($('#am')&&hk()===job.key)loadHist();
  }catch(error){
+  job.report=diagnostics?.report(error);
   job.notice.t=FoodRequest.message(error);save();
  }finally{
   job.busy=false;paintFoodJob(job);
@@ -726,9 +757,10 @@ function openAdd(m){const h=new Date().getHours();meal=m||(h<11?'b':h<16?'l':h<2
  sheet(`<div class="ad"><div class="adh"><h2>Добавить еду</h2><label class="dchip">📅 <span id="dl">${dlab(cur())}</span><input type="date" value="${cur()}" max="${today()}" onchange="pickDay(this.value)" aria-label="Дата" tabindex="-1"></label><button class="x" aria-label="Закрыть" onclick="closeSheet()">×</button></div><div class="seg">${MEALS.map(([k,n])=>`<button data-m="${k}" class="${k==meal?'on':''}" onclick="setMeal('${k}')">${n}</button>`).join('')}</div><div class="am" id="am"></div><div id="dish-actions" class="dish-actions" hidden></div><div class="chips" id="fq"></div><div id="pv"></div><div id="nutrition-choice" class="nutrition-choice" hidden></div><div id="food-reply" class="food-reply" hidden></div><div class="cmp"><div class="menu" id="mn" hidden><button onclick="$('#fc').click()">Сделать фото</button><button onclick="$('#fg').click()">Из галереи</button></div><label class="pl" aria-label="Добавить фото">${PLUS}<input id="fg" type="file" accept="image/*" onchange="attach(this.files[0])"></label><div id="ai" class="ce" contenteditable="${OWNKB()?'false':'plaintext-only'}" onclick="kbOpen(this,event)" role="textbox" aria-multiline="true" aria-label="Что вы съели" data-ph="Еда и вес…" oninput="gr(this)"></div>${voiceButton('ai')}<button class="sb" aria-label="Отправить" onpointerdown="event.preventDefault()" onclick="sendFood()" disabled>${UP}</button><input id="fc" type="file" accept="image/*" capture="environment" hidden onchange="attach(this.files[0])"><input id="ff" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif" hidden onchange="attach(this.files[0])"></div></div>`,false,true);loadHist();drawFq();setTimeout(loadHist,60)}
 function allFoods(){return S.foods.filter(dish=>!dish.hidden).map(f=>[f.n,f.k,f.p,f.f,f.c,f.d]).concat(DB)}
 const hasAPI=()=>API.startsWith('http');
-async function callAPI(payload,options={}){
- const response=await PrivateAccess.request(payload,options);
+async function callAPI(payload,options={},diagnostics){
+ const response=await PrivateAccess.request(diagnostics?{...payload,diagnostics:1}:payload,options);
  const data=await response.json().catch(()=>null);
+ diagnostics?.receive(response.status,data?.diagnostics);
  if(!response.ok)throw FoodRequest.failure(response,data||{});
  if(!data||typeof data.text!=='string')throw FoodRequest.invalid();
  return data.text;

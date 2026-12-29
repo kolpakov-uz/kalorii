@@ -42,53 +42,57 @@ export function candidateText(data) {
   const blocked=data?.promptFeedback?.blockReason;
   const blockedOutput=['SAFETY','RECITATION','LANGUAGE','BLOCKLIST','PROHIBITED_CONTENT','SPII','IMAGE_SAFETY','IMAGE_PROHIBITED_CONTENT','IMAGE_RECITATION'].includes(candidate?.finishReason);
   if((blocked&&blocked!=='BLOCK_REASON_UNSPECIFIED')||blockedOutput){
-    throw Object.assign(new Error('ai_blocked'),{retryable:false});
+    throw Object.assign(new Error('ai_blocked'),{retryable:false,issue:'ai_blocked'});
   }
-  if(candidate?.finishReason&&!['STOP','FINISH_REASON_UNSPECIFIED'].includes(candidate.finishReason))throw Object.assign(new Error('invalid_response'),{retryable:true});
+  if(candidate?.finishReason&&!['STOP','FINISH_REASON_UNSPECIFIED'].includes(candidate.finishReason))throw Object.assign(new Error('invalid_response'),{retryable:true,issue:candidate.finishReason==='MAX_TOKENS'?'truncated':'finish'});
   const parts=Array.isArray(candidate?.content?.parts)?candidate.content.parts:[];
   const text=parts.filter(part=>part&&!part.thought).map(part=>typeof part.text==='string'?part.text:'').join('').trim();
-  if(!text)throw Object.assign(new Error('invalid_response'),{retryable:true});
+  if(!text)throw Object.assign(new Error('invalid_response'),{retryable:true,issue:'empty'});
   return text;
 }
 
 export function foodText(data,query='') {
   const text=candidateText(data);
-  const invalid=()=>{throw Object.assign(new Error('invalid_response'),{retryable:true})};
+  const invalid=issue=>{throw Object.assign(new Error('invalid_response'),{retryable:true,issue})};
   let response;
-  try{response=JSON.parse(text.replace(/```json|```/g,'').trim())}catch{invalid()}
-  if(!response||typeof response!=='object'||Array.isArray(response))invalid();
+  try{response=JSON.parse(text.replace(/```json|```/g,'').trim())}catch{invalid('json')}
+  if(!response||typeof response!=='object'||Array.isArray(response))invalid('shape');
   const actions=Array.isArray(response.actions)?response.actions:Array.isArray(response.items)?response.items.map(item=>({...item,op:'add'})):null;
-  if(!actions)invalid();
+  if(!actions)invalid('actions');
   const amount=value=>(typeof value==='number'||typeof value==='string'&&value.trim()!=='')&&Number.isFinite(Number(value))&&Number(value)>=0;
   for(let i=0;i<actions.length;i++){
     let action=actions[i];
-    if(!action||typeof action!=='object'||Array.isArray(action))invalid();
-    try{action=Nutrition.normalizeAction(action);actions[i]=action}catch{invalid()}
-    if(Object.hasOwn(action,'foodId')&&(typeof action.foodId!=='string'||action.foodId!==''&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(action.foodId)))invalid();
+    if(!action||typeof action!=='object'||Array.isArray(action))invalid('action');
+    try{action=Nutrition.normalizeAction(action);actions[i]=action}catch{invalid('label')}
+    if(Object.hasOwn(action,'foodId')&&(typeof action.foodId!=='string'||action.foodId!==''&&!/^[a-zA-Z0-9_.-]{1,100}$/.test(action.foodId)))invalid('food_id');
     for(const field of ['grams','g','kcal','protein','fat','carbs','kcal100','protein100','fat100','carbs100']){
-      if(action[field]!=null&&!amount(action[field]))invalid();
+      if(action[field]!=null&&!amount(action[field]))invalid('number');
     }
-    if(action.grams!=null&&Number(action.grams)<=0||action.g!=null&&Number(action.g)<=0)invalid();
+    if(action.grams!=null&&Number(action.grams)<=0||action.g!=null&&Number(action.g)<=0)invalid('grams');
     const op=action.op||{add_food:'add',edit_food:'edit',delete_food:'delete'}[action.type]||((action.name||action.n)&&action.type==null?'add':null);
     if(op==='add'){
       const name=action.name||action.n;
-      if(typeof name!=='string'||!name.trim())invalid();
+      if(typeof name!=='string'||!name.trim())invalid('name');
       for(const [per100,total] of [['kcal100','kcal'],['protein100','protein'],['fat100','fat'],['carbs100','carbs']]){
-        if(!amount(action[per100])&&!amount(action[total]))invalid();
+        if(!amount(action[per100])&&!amount(action[total]))invalid('missing_'+total);
       }
     }else if(op==='edit'||op==='delete'){
-      if(typeof action.id!=='string'||!action.id.trim())invalid();
-      if(op==='edit'&&!['name','grams','kcal100','protein100','fat100','carbs100'].some(field=>action[field]!=null))invalid();
-    }else invalid();
-    if(op!=='delete'&&!Nutrition.saneAction({...action,op}))invalid();
+      if(typeof action.id!=='string'||!action.id.trim())invalid('target');
+      if(op==='edit'&&!['name','grams','kcal100','protein100','fat100','carbs100'].some(field=>action[field]!=null))invalid('edit');
+    }else invalid('action');
+    if(op!=='delete'){
+      const issue=Nutrition.actionIssue({...action,op});
+      if(issue)invalid(issue);
+    }
   }
   const rescaled=query&&FoodCheck.alignWeight(query,actions);
-  if(query&&!FoodCheck.consistent(query,actions,response.reply))invalid();
+  const issue=query&&FoodCheck.issue(query,actions,response.reply);
+  if(issue)invalid(issue);
   if(rescaled)return JSON.stringify({...response,actions});
   if(!actions.length){
     const reply=typeof response.reply==='string'?response.reply.trim():'';
     const vagueFailure=/^(?:не удалось (?:посчитать|подсчитать|рассчитать|обработать запрос)(?:[.,!…\s]+попробуйте (?:ещ[её] раз|позже))?|попробуйте (?:ещ[её] раз|позже))[.!…\s]*$/i.test(reply);
-    if(!reply||vagueFailure||/(записал|записан|добавил|добавлен|внес|внёс)/i.test(reply))invalid();
+    if(!reply||vagueFailure||/(записал|записан|добавил|добавлен|внес|внёс)/i.test(reply))invalid('empty_reply');
   }
   if(actions.some(action=>action.label)){
     if(actions.every(action=>action.label)){

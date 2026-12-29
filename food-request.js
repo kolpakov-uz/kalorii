@@ -1,5 +1,5 @@
 const FoodRequest=(()=>{
-  function invalid(){return Object.assign(new Error('invalid_response'),{kind:'invalid_response',retryable:true})}
+  function invalid(issue){return Object.assign(new Error('invalid_response'),{kind:'invalid_response',retryable:true,issue})}
   function failure(response,data={}){
     const kind=data.error||'server';
     const permanent=['quota','ai_access','ai_model','ai_billing','ai_request','ai_blocked','bad_image','too_big','private_not_configured'].includes(kind)||response.status===401||response.status===403;
@@ -20,6 +20,7 @@ const FoodRequest=(()=>{
         const raw=await request(controller.signal,attempt,previousError);
         return parse(raw);
       }catch(error){
+        labels.onFailure?.(error);
         previousError=error;
         const transient=error.retryable===true||['TypeError','AbortError','SyntaxError'].includes(error.name);
         if(!transient||error.retryable===false||attempt===2)throw error;

@@ -86,17 +86,19 @@ globalThis.Nutrition = (() => {
   for(const [read,field] of [['protein','protein100'],['fat','fat100'],['carbs','carbs100']])if(Object.hasOwn(label,read))normalized[field]=+label[read]*factor;
   return normalized;
  }
- function saneAction(action,base={}){
+ function actionIssue(action,base={}){
   const row={n:action.name||action.n||base.n||'Продукт'},grams=+(action.grams||action.g||100);
   for(const [field,per100,total] of [['k','kcal100','kcal'],['p','protein100','protein'],['f','fat100','fat'],['c','carbs100','carbs']])row[field]=action[per100]!=null?+action[per100]:action.op==='add'&&action[total]!=null?+action[total]*100/grams:base[field];
   if(!action.label&&grams>0){
    for(const [per100,total] of [['kcal100','kcal'],['protein100','protein'],['fat100','fat'],['carbs100','carbs']]){
-    if(action[per100]!=null&&action[total]!=null&&Math.abs(action[per100]*grams/100-action[total])>1)return false;
+    if(action[per100]!=null&&action[total]!=null&&Math.abs(action[per100]*grams/100-action[total])>1)return 'totals';
    }
   }
-  if(action.label&&fields.every(k=>row[k]===0)){try{return valid(row)&&normalizeAction(action).kcal100===0}catch{return false}}
-  return !fields.every(k=>row[k]!=null)||plausible(row);
+  if(action.label&&fields.every(k=>row[k]===0)){try{return valid(row)&&normalizeAction(action).kcal100===0?'':'label'}catch{return 'label'}}
+  if(!fields.every(k=>row[k]!=null)||plausible(row))return '';
+  return fields.every(k=>row[k]===0)?'zero':'nutrition';
  }
+ const saneAction=(...args)=>!actionIssue(...args);
  function store(state){const db=state.nutrition;if(!db||db.version!==1||!Array.isArray(db.rows))state.nutrition={version:1,rows:[],defaults:{}};state.nutrition.defaults=state.nutrition.defaults||{};return state.nutrition}
  function cleanName(text){return words(withoutPortion(text).replace(/\d+(?:\.\d+)?\s*(?:кг|грамм[а-я]*|гр|г|g)(?=\s|$)/g,' ')).filter(w=>!['я','съел','съела','ела','ел','добавь','запиши','сегодня','примерно','около'].includes(w)).join(' ')}
  function parse(text){
@@ -134,5 +136,5 @@ globalThis.Nutrition = (() => {
   if(db.rows.length>1000)db.rows.length=1000;return row;
  }
  function merge(state,rows){const db=store(state);for(const row of rows||[]){if(!valid(row)||!['usda','off','estimate','manual'].includes(row.origin)||!Number.isFinite(row.checkedAt)||!Number.isFinite(row.updatedAt))continue;const old=db.rows.find(r=>key(r.n)===key(row.n));if(old?.origin==='manual'&&row.origin!=='manual'||old&&old.updatedAt>row.updatedAt)continue;const saved=remember(state,row,'',row.origin,row.updatedAt);if(saved){saved.checkedAt=row.checkedAt;saved.aliases=[...new Set([row.n,...(row.aliases||[]).filter(a=>typeof a==='string'&&a.length<=160&&compatible(a,row.n))])].slice(0,30)}}}
- return {norm,key,identity,compatible,family,valid,emptyFood,plausible,normalizeAction,saneAction,store,parse,prepare,choose,lookup,remember,merge,labels,week};
+ return {norm,key,identity,compatible,family,valid,emptyFood,plausible,normalizeAction,actionIssue,saneAction,store,parse,prepare,choose,lookup,remember,merge,labels,week};
 })();

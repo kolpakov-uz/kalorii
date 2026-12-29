@@ -77,41 +77,42 @@ globalThis.FoodCheck=(()=>{
  function plainEgg(s){
   return egg.test(s)&&s.split(' ').every(w=>egg.test(w)||/^(?:\d+|я|съел[аи]?|ел[аи]?|добавь|запиши|исправь|как|просто|на|всего|шт|штук[аи]?|курин[а-я]*|цел[а-я]*|обычн[а-я]*|(?:об)?жарен[а-я]*|(?:от)?варен[а-я]*)$/.test(w));
  }
- function consistent(query,actions,reply='',existing=[],photo=false,saved=[]){
-  if(!actions.length)return true;
+ function issue(query,actions,reply='',existing=[],photo=false,saved=[]){
+  if(!actions.length)return '';
   const single=actions.length===1,goal=target(query),s=numeric(goal);
   const simpleEgg=plainEgg(s)&&portion(goal).count;
-  if(simpleEgg&&(!single||actions[0].op==='delete'))return false;
-  if(existing.length===1&&correction.test(norm(query))&&actions.every(a=>a.op==='add'))return false;
+  if(simpleEgg&&(!single||actions[0].op==='delete'))return 'pieces';
+  if(existing.length===1&&correction.test(norm(query))&&actions.every(a=>a.op==='add'))return 'target';
   for(const a of actions){
    if(a.op==='delete')continue;
    const base=existing.find(e=>e.id===a.id);
    const name=numeric(a.name||a.n||base?.n),text=fragment(query,a,single),source=numeric(text);
    const g=Number(a.grams??a.g??base?.g),q=portion(text);
-   if(!photo&&a.op==='add'&&changedExtras(source,name,saved))return false;
+   if(!photo&&a.op==='add'&&changedExtras(source,name,saved))return 'recipe';
    if(base&&a.op==='edit'&&a.name&&!sameRecipe(base.n,a.name)&&
-     !['kcal100','protein100','fat100','carbs100'].every(k=>a[k]!=null))return false;
-   if(a.count!=null&&(!Number.isInteger(a.count)||a.count<=0||q.count&&a.count!==q.count))return false;
-   if(a.unitGrams!=null&&(!(Number(a.unitGrams)>0)||!(a.count||q.count)||!g||Math.abs(g-(a.count||q.count)*a.unitGrams)>1))return false;
-   if(simpleEgg&&!photo&&(!a.count||!a.unitGrams))return false;
+     !['kcal100','protein100','fat100','carbs100'].every(k=>a[k]!=null))return 'nutrition';
+   if(a.count!=null&&(!Number.isInteger(a.count)||a.count<=0||q.count&&a.count!==q.count))return 'pieces';
+   if(a.unitGrams!=null&&(!(Number(a.unitGrams)>0)||!(a.count||q.count)||!g||Math.abs(g-(a.count||q.count)*a.unitGrams)>1))return 'unit_weight';
+   if(simpleEgg&&!photo&&(!a.count||!a.unitGrams))return 'pieces';
    if(q.count&&name){
     const named=portion(name).count;
-    if(named&&named!==q.count)return false;
+    if(named&&named!==q.count)return 'pieces';
    }
    if(egg.test(source)&&!splitEgg.test(source)&&name&&!/(?:вместо |не яй|не яиц)/.test(source)){
-    if(splitEgg.test(name)||simpleEgg&&(!egg.test(name)||/ (?:с|со|без) /.test(name)))return false;
-    if(/жарен/.test(source)&&!/(?:жарен|яичниц|глазунь)/.test(name)&&!source.includes('не жарен'))return false;
-    if(simpleEgg&&/варен/.test(source)&&!/варен/.test(name))return false;
-    if(simpleEgg&&a.op==='edit'&&base&&splitEgg.test(norm(base.n))&&!(a.name&&a.grams))return false;
+    if(splitEgg.test(name)||simpleEgg&&(!egg.test(name)||/ (?:с|со|без) /.test(name)))return 'recipe';
+    if(/жарен/.test(source)&&!/(?:жарен|яичниц|глазунь)/.test(name)&&!source.includes('не жарен'))return 'recipe';
+    if(simpleEgg&&/варен/.test(source)&&!/варен/.test(name))return 'recipe';
+    if(simpleEgg&&a.op==='edit'&&base&&splitEgg.test(norm(base.n))&&!(a.name&&a.grams))return 'recipe';
    }
-   if(!photo&&g&&q.weight&&Math.round(q.weight)!==Math.round(g))return false;
+   if(!photo&&g&&q.weight&&Math.round(q.weight)!==Math.round(g))return 'weight';
    // Check an explicit portion in the acknowledgement, not label data or BJU.
    if(single&&g&&!photo&&/добав|запис|внес|исправ|порци/.test(norm(reply))&&!/на 100|белк|жир|углевод/.test(norm(reply))){
     const stated=portion(reply);
-    if(stated.weight&&Math.abs(stated.weight-g)>1||stated.count&&q.count&&stated.count!==q.count)return false;
+    if(stated.weight&&Math.abs(stated.weight-g)>1||stated.count&&q.count&&stated.count!==q.count)return 'reply_portion';
    }
   }
-  return true;
+  return '';
  }
- return {target,portion,sameRecipe,fragment,alignWeight,consistent};
+ const consistent=(...args)=>!issue(...args);
+ return {target,portion,sameRecipe,fragment,alignWeight,consistent,issue};
 })();

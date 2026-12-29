@@ -93,3 +93,62 @@ test('food replies require usable nutrition while retaining legacy totals, edits
   {actions:[],reply:'Какой соус был в блюде?'}
  ])assert.equal(typeof foodText(reply(value)),'string');
 });
+
+import worker from '../worker/index.js';
+import {telegramEnvFixture,telegramPayload} from './telegram-fixture.mjs';
+import {foodTrace,rejection} from '../worker/diagnostics.js';
+
+test('food diagnostics explain a rejected 200 and a 400 without disclosing payloads or changing retries',async t=>{
+ const original=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=original});
+ const calls=[],sensitive='sensitive-fixture';
+ const env={...telegramEnvFixture,GROQ_API_KEY:sensitive,GEMINI_KEY:sensitive,FOOD_MODELS:'gemini-3.5-flash-lite,gemini-3.8-flash'};
+ const ask=async diagnostics=>{
+  const payload=telegramPayload({mode:'dish',text:'Бейглы 420 гр',context:sensitive,diagnostics,requestId:'private-id'});
+  const request=new Request('https://test.invalid',{method:'POST',headers:{Origin:'https://kolpakov-uz.github.io'},body:JSON.stringify(payload)});
+  return worker.fetch(request,env);
+ };
+ globalThis.fetch=async(url,opts)=>{
+  calls.push(new URL(url).hostname);
+  assert.equal(Object.hasOwn(JSON.parse(opts.body),'diagnostics'),false);
+  if(url.includes('groq.com'))return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({actions:[{op:'add',name:sensitive,grams:420,kcal100:250,fat100:2,carbs100:49}]})}}]});
+  return Response.json({error:{message:'The specified schema produces a constraint that has too many states for serving. '+sensitive,status:'INVALID_ARGUMENT'}},{status:400});
+ };
+ const resp=await ask(1),data=await resp.json();
+ assert.equal(resp.status,502);
+ assert.deepEqual(data.diagnostics.map(({provider,model,http,reason})=>[provider,model,http,reason]),[
+  ['Groq','openai/gpt-oss-20b',200,'missing_protein'],['Gemini','gemini-3.5-flash-lite',400,'schema_complex']
+ ]);
+ assert.ok(data.diagnostics.every(row=>Number.isInteger(row.ms)&&row.ms>=0));
+ assert.doesNotMatch(JSON.stringify(data),/sensitive-fixture|private-id|Бейглы|telegramInitData|specified schema/);
+ assert.equal(calls.length,2);
+ const legacy=await (await ask(undefined)).json();
+ assert.deepEqual(legacy,{error:'ai_request',retryable:false});
+ assert.deepEqual(calls.slice(2),calls.slice(0,2));
+});
+test('validation reasons distinguish portion, nutrition, JSON and an incomplete generation',()=>{
+ const action={op:'add',name:'Булочка',grams:120,kcal100:240,protein100:9,fat100:2,carbs100:45};
+ const reply=(changes,finishReason='STOP')=>({candidates:[{finishReason,content:{parts:[{text:JSON.stringify({actions:[{...action,...changes}]})}]}}]});
+ for(const [data,reason] of [
+  [reply({kcal100:0,protein100:0,fat100:0,carbs100:0}),'zero'],
+  [reply({kcal:200}),'totals'],[reply({count:1,unitGrams:120}),'weight'],
+  [reply({foodId:'bad id'}),'food_id'],[reply({},'MAX_TOKENS'),'truncated'],
+  [{candidates:[{content:{parts:[{text:'{'}]}}]},'json']
+ ])assert.throws(()=>foodText(data,'Булочка 150 г'),e=>e.issue===reason&&e.message==='invalid_response'&&e.retryable);
+});
+test('unknown errors are not guessed and raw details cannot enter either report boundary',()=>{
+ const privateText='not-for-export';
+ assert.equal(rejection(400,{error:{message:privateText}}),'ai_request');
+ assert.equal(rejection(400,{error:{status:'INVALID_ARGUMENT'}}),'invalid_argument');
+ assert.equal(rejection(400,{error:{details:[{reason:'API_KEY_INVALID'}]}}),'key_invalid');
+ const trace=foodTrace(),first=trace.begin('Groq',privateText),second=trace.begin('Gemini','gemini-3.8-flash');
+ second('cooldown');first(privateText,200);
+ const rows=trace.snapshot();assert.equal(rows[0].reason,'unknown');assert.equal(rows[1].reason,'cooldown');
+ assert.ok(!JSON.stringify(rows).includes(privateText));
+ const session=FoodDiagnostics.session(true);
+ session.start();session.receive(503,[{provider:privateText,model:privateText,reason:privateText,http:privateText,ms:privateText},null]);
+ session.failed({kind:'timeout'});session.start();session.receive(200,rows);
+ const error={issue:'weight',message:privateText};session.failed(error);
+ const report=session.report(error);
+ assert.ok(!report.includes(privateText));assert.match(report,/Попытка 2/);assert.match(report,/не совпал вес/);
+});

@@ -93,3 +93,51 @@ test('an old failed request resumes through AI without sending an unrelated draf
 test('a missing local reference file still allows an AI estimate',async({page})=>{
  const ai=await open(page,response([add('Рис варёный',150,'рис варёный 150 г',[130,2.7,.3,28])]));await page.evaluate(()=>{globalThis.FoodWeightSeed=[]});await send(page,'рис варёный 150 г');await expect.poll(async()=>(await rows(page)).length).toBe(1);expect((await rows(page))[0].k).toBe(195);expect(ai).toHaveLength(1);await expect(page.locator('#nutrition-choice')).toBeHidden();
 });
+
+async function simulatedErrors(page){
+ await open(page);
+ const requests=[];
+ await page.route('https://kalorii-ai.crytime04.workers.dev/**',async route=>{
+  const payload=route.request().postDataJSON();
+  if(payload.mode!=='dish')return route.fallback();
+  requests.push(payload);
+  if(requests.length===3)return route.fulfill({json:{text:JSON.stringify(response([add('Бейглы',420)]))}});
+  return route.fulfill({status:502,json:{error:'ai_request',retryable:false,details:'private-fixture',diagnostics:[
+   {provider:'Groq',model:'openai/gpt-oss-20b',http:200,ms:302,reason:requests.length===1?'missing_protein':'truncated',raw:payload.text},
+   {provider:'Gemini',model:'gemini-3.5-flash-lite',http:400,ms:510,reason:'schema_complex'},
+   {provider:'private-fixture',model:payload.text,reason:'private-fixture'}
+  ]}});
+ });
+ return requests;
+}
+test('error report is per food, copied only on demand, and disappears on a successful retry',async({page})=>{
+ const requests=await simulatedErrors(page);
+ await page.evaluate(()=>{window.reports=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.reports.push(text)}})});
+ const copy=page.getByRole('button',{name:'Скопировать диагностику'});
+ await send(page,'Бейглы 420 гр');await expect(copy).toHaveCount(1);
+ await send(page,'Груша 180 г');await expect(copy).toHaveCount(2);
+ expect(requests.every(x=>x.diagnostics===1)).toBeTruthy();
+ expect(await page.evaluate(()=>window.reports.length)).toBe(0);
+ await copy.first().click();await copy.last().click();
+ const reports=await page.evaluate(()=>window.reports);
+ expect(reports).toHaveLength(2);expect(reports[0]).toContain('нет данных о белках');
+ expect(reports[1]).toContain('предел длины');expect(reports[1]).not.toContain('нет данных о белках');
+ expect(reports[0]).toContain('слишком сложная схема');expect(reports[0]).toContain('HTTP 400');
+ expect(reports.join('')).not.toMatch(/Бейглы|Груша|private-fixture|synthetic-only|request-/);
+ expect(await page.evaluate(()=>JSON.stringify(S.hist))).not.toContain('диагностика 1');
+ expect(requests).toHaveLength(2);expect(await rows(page)).toHaveLength(0);
+ await page.locator('.food-retry').first().click();
+ await expect(page.locator('#am .rc')).toContainText('420 г');
+ await expect(copy).toHaveCount(1);
+ expect(await rows(page)).toHaveLength(1);expect(requests).toHaveLength(3);
+});
+test('blocked clipboard offers a selectable read-only report without sending data',async({page})=>{
+ const requests=await simulatedErrors(page);
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('denied')}}})&&true);
+ await send(page,'Бейглы 420 гр');
+ await page.getByRole('button',{name:'Скопировать диагностику'}).click();
+ const field=page.getByRole('textbox',{name:'Диагностика ошибки'});
+ await expect(field).toBeVisible();expect(await field.inputValue()).toContain('Groq');
+ expect(await field.evaluate(el=>el.readOnly&&el.selectionStart===0&&el.selectionEnd===el.value.length)).toBeTruthy();
+ expect(requests).toHaveLength(1);expect(await rows(page)).toHaveLength(0);
+});

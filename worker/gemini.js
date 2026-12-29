@@ -1,3 +1,4 @@
+import {rejection} from './diagnostics.js';
 import {aiFailure,coachText,foodText} from './ai-errors.js';
 import {transcriptionText} from './voice.js';
 import {responseSchema} from './ai-schema.js';
@@ -96,7 +97,7 @@ async function saveCooldown(storage, sharedKey, modeKey, response, failure, star
   return state;
 }
 
-export async function generateContent(env, body, mode, requestId='',signal,query) {
+export async function generateContent(env, body, mode, requestId='',signal,query,trace) {
   const fast=mode==='dish'||mode==='photo'?String(env.FOOD_MODELS||'').split(','):[];
   const models = [...new Set([...fast,env.MODEL || 'gemini-3.5-flash-lite', ...String(env.MODEL_FALLBACKS || '').split(',')].map(model=>model.trim()).filter(Boolean))];
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.GEMINI_KEY || ''));
@@ -114,6 +115,7 @@ export async function generateContent(env, body, mode, requestId='',signal,query
     const [shared,local]=await Promise.all([cooldownState(env.SUBS,sharedKey,true),cooldownState(env.SUBS,modeKey,false)]);
     // If both gates are active, the model is usable only after the longer one.
     const cached=shared?.day?shared:shared&&local?(shared.until>=local.until?shared:local):shared||local;
+    const done=trace?.begin('Gemini',model);
     let response = cached?stateResponse(cached):null;
     if (!response) {
       const startedAt = Date.now();
@@ -131,9 +133,16 @@ export async function generateContent(env, body, mode, requestId='',signal,query
           body:JSON.stringify(modelRequest(body,model,mode)),
           signal:controller.signal
         });
-        response = new Response(await upstream.text(), {status:upstream.status,headers:upstream.headers});
+        const raw=await upstream.text();
+        response = new Response(raw, {status:upstream.status,headers:upstream.headers});
+        if(done&&!upstream.ok){
+          let detail;
+          if(upstream.status===400){try{detail=JSON.parse(raw)}catch{}}
+          done(rejection(upstream.status,detail),upstream.status);
+        }
         upstreamFailure=upstream.status>=500;
       } catch {
+        done?.(signal?.aborted?'interrupted':controller.signal.aborted?'timeout':'network');
         response = controller.signal.aborted
           ?Response.json({error:{code:'timeout'}},{status:408})
           :Response.json({error:{code:'unavailable'}},{status:503});
@@ -149,18 +158,22 @@ export async function generateContent(env, body, mode, requestId='',signal,query
           if(mode === 'dish' || mode === 'photo')foodText(data,query);
           else if(mode === 'transcribe')transcriptionText(data);
           else coachText(data);
+          done?.('ok',response.status);
           return response;
         } catch(error) {
+          done?.(error?.issue||(error instanceof SyntaxError?'json':'invalid_response'),response.status);
           if(error.retryable===false)return response;
           response=Response.json({error:{code:'invalid_response'}},{status:502});
         }
       }
       const failure = await aiFailure(response.clone());
+      if(failure.data.error==='quota')done?.('quota',response.status);
       // Invalid input, credentials and billing require their own correction.
       if (![403,404,408,429].includes(response.status) && response.status < 500) return failureResponse(response,failure);
       const state=await saveCooldown(env.SUBS,sharedKey,modeKey,response,failure,startedAt,upstreamFailure&&failure.data.error!=='invalid_response');
       failures.push({response,failure,state});
     } else {
+      done?.('cooldown');
       failures.push({response,failure:await aiFailure(response.clone()),state:cached});
     }
   }

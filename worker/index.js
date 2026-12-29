@@ -1,4 +1,5 @@
 import {transcriptionBody,transcriptionText,groqTranscription} from './voice.js';
+import {foodTrace} from './diagnostics.js';
 import {verifyTelegramAccess,allowedTelegramIds} from './telegram-auth.js';
 import {issueBrowserAccess,verifyBrowserAccess,revokeBrowsers} from './browser-auth.js';
 import {foodRequest} from './food.js';
@@ -96,23 +97,25 @@ export default{async fetch(req,env){
   body={systemInstruction:{parts:[{text:SYS+'\n'+MOTIVATION+'\n'+WORKOUT_RULES+'\n\n'+String(b.context||'').slice(0,6000)}]},contents:m,generationConfig:{responseMimeType:'application/json',maxOutputTokens:900,temperature:.5}};
  }else return j({error:'bad'},400);
  const taskScope=b.requestId?await hid(access.userId+'|'+b.requestId):'';
+ const trace=b.diagnostics===1&&(b.mode==='dish'||b.mode==='photo')?foodTrace():null;
+ const reply=(data,status=200)=>j(trace?{...data,diagnostics:trace.snapshot()}:data,status);
  let r;
  const query=b.mode==='dish'&&!body.contents.some(turn=>turn.parts.some(part=>part.inlineData))?b.text.slice(0,1000):'';
- try{r=await withReserve(env,body,b.mode,signal=>generateContent(env,body,b.mode,taskScope,signal,query),query)}
- catch(e){return j({error:'unavailable',retryable:true,retryAfter:10},503)}
+ try{r=await withReserve(env,body,b.mode,signal=>generateContent(env,body,b.mode,taskScope,signal,query,trace),query,trace)}
+ catch(e){return reply({error:'unavailable',retryable:true,retryAfter:10},503)}
  if(!r.ok){
   const failure=await aiFailure(r.clone());
   if(b.mode=='transcribe'){
    // Expose only status categories, never upstream messages, audio or secrets.
    const error=r.status==400?'audio_rejected':failure.data.error==='invalid_response'?'transcript':failure.data.error;
-   return j({...failure.data,error,upstreamStatus:r.status},failure.status);
+   return reply({...failure.data,error,upstreamStatus:r.status},failure.status);
   }
-  return j(failure.data,failure.status);
+  return reply(failure.data,failure.status);
  }
- let d;try{d=await r.json()}catch(e){return j({error:b.mode=='transcribe'?'transcript':'invalid_response',retryable:true,retryAfter:5},502)}
- if(b.mode=='transcribe'){try{return j({text:transcriptionText(d)})}catch{return j({error:'transcript',retryable:true,retryAfter:5},502)}}
+ let d;try{d=await r.json()}catch(e){return reply({error:b.mode=='transcribe'?'transcript':'invalid_response',retryable:true,retryAfter:5},502)}
+ if(b.mode=='transcribe'){try{return reply({text:transcriptionText(d)})}catch{return reply({error:'transcript',retryable:true,retryAfter:5},502)}}
  if(b.mode=='photo'||b.mode=='dish'){
-  try{return j({text:foodText(d,query)})}catch(error){return j({error:error.message,retryable:error.retryable},502)}
+  try{return reply({text:foodText(d,query)})}catch(error){return reply({error:error.message,retryable:error.retryable},502)}
  }
- try{return j({text:coachText(d)})}catch(error){return j({error:error.message,retryable:error.retryable},502)}
+ try{return reply({text:coachText(d)})}catch(error){return reply({error:error.message,retryable:error.retryable},502)}
 },async scheduled(e,env,ctx){ctx.waitUntil(tick(env));if(new Date(e.scheduledTime).getUTCMinutes()===17)ctx.waitUntil(refreshNutrition(env))}}
