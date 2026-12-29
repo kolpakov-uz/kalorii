@@ -51,11 +51,15 @@ export function candidateText(data) {
   return text;
 }
 
-export function foodText(data,query='') {
+export function foodText(data,query='',checkFormat) {
   const text=candidateText(data);
   const invalid=issue=>{throw Object.assign(new Error('invalid_response'),{retryable:true,issue})};
   let response;
   try{response=JSON.parse(text.replace(/```json|```/g,'').trim())}catch{invalid('json')}
+  if(checkFormat){
+    const issue=checkFormat(response);
+    if(issue)invalid(issue);
+  }
   if(!response||typeof response!=='object'||Array.isArray(response))invalid('shape');
   const actions=Array.isArray(response.actions)?response.actions:Array.isArray(response.items)?response.items.map(item=>({...item,op:'add'})):null;
   if(!actions)invalid('actions');

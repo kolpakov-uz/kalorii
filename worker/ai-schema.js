@@ -81,3 +81,42 @@ export function responseSchema(mode) {
     additionalProperties:false
   };
 }
+
+// Gemini food replies use JSON mode. Enforce the existing format before
+// normalization can fill in missing values or discard unexpected fields.
+const foodContract=responseSchema('dish');
+const fieldIssues={
+  op:'action',id:'target',foodId:'food_id',name:'name',grams:'grams',
+  count:'pieces',unitGrams:'unit_weight',label:'label',actions:'actions',
+  kcal100:'missing_kcal',protein100:'missing_protein',fat100:'missing_fat',carbs100:'missing_carbs'
+};
+function objectIssue(value,schema){
+  if(!value||typeof value!=='object'||Array.isArray(value))return 'shape';
+  for(const key of schema.required){
+    if(value[key]==null)return fieldIssues[key]||'shape';
+  }
+  for(const [key,item] of Object.entries(value)){
+    if(!Object.hasOwn(schema.properties,key))return 'shape';
+    const field=schema.properties[key];
+    if(field.type==='array'){
+      if(!Array.isArray(item)||item.length>field.maxItems)return 'actions';
+      for(const action of item){
+        const variant=field.items.anyOf.find(v=>v.properties.op.enum.includes(action?.op));
+        if(!variant)return 'action';
+        const issue=objectIssue(action,variant);
+        if(issue)return issue;
+      }
+    }else if(field.type==='object'){
+      if(objectIssue(item,field))return 'label';
+    }else if(field.type==='string'){
+      if(typeof item!=='string'||(field.enum&&!field.enum.includes(item)))return fieldIssues[key]||'shape';
+    }else if(!Number.isFinite(item)||(field.type==='integer'&&!Number.isInteger(item))||
+      (field.minimum!=null&&item<field.minimum)||(field.exclusiveMinimum!=null&&item<=field.exclusiveMinimum)){
+      return ['count','grams','unitGrams'].includes(key)?fieldIssues[key]:'number';
+    }
+  }
+  return '';
+}
+export function foodFormatIssue(value){
+  return objectIssue(value,foodContract);
+}

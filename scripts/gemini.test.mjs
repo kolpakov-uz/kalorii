@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {generateContent} from '../worker/gemini.js';
 import {aiFailure} from '../worker/ai-errors.js';
 import {foodRequest} from '../worker/food.js';
+import {foodFormatIssue,responseSchema} from '../worker/ai-schema.js';
 import worker from '../worker/index.js';
 import {telegramEnvFixture,telegramPayload} from './telegram-fixture.mjs';
 
@@ -100,7 +101,10 @@ test('legacy model configuration remains unchanged for callers without a food-sp
   assert.deepEqual(calls[0].body.contents,body.contents);
   assert.deepEqual(calls[0].body.systemInstruction,body.systemInstruction);
   assert.equal(calls[0].body.generationConfig.thinkingConfig.thinkingLevel,'MEDIUM');
-  const addSchema=calls[0].body.generationConfig.responseJsonSchema.properties.actions.items.anyOf[0];
+  const configSent=calls[0].body.generationConfig;
+  assert.equal(configSent.responseMimeType,'application/json');
+  assert.ok(!('responseJsonSchema' in configSent)&&!('responseSchema' in configSent));
+  const addSchema=responseSchema('photo').properties.actions.items.anyOf[0];
   assert.deepEqual(addSchema.required,['op','name','grams','kcal100','protein100','fat100','carbs100']);
   assert.ok(addSchema.required.every(field=>field in addSchema.properties));
   assert.equal('temperature' in calls[0].body.generationConfig,false);
@@ -116,6 +120,68 @@ test('production food chain starts with Flash-Lite and falls through once per mo
  assert.equal((await generateContent(x.env,body,'photo')).status,200);assert.deepEqual(calls.map(c=>c.model),[finalModel,secondary,primary]);
  assert.equal(calls[0].body.generationConfig.maxOutputTokens,1600);assert.ok(!calls[0].body.generationConfig.thinkingConfig);
  assert.equal((await generateContent(x.env,body,'dish')).status,200);assert.equal(calls.at(-1).model,primary);assert.equal(calls.length,4);
+ for(const {body:{generationConfig:config}} of calls){
+  assert.equal(config.responseMimeType,'application/json');
+  assert.ok(!('responseJsonSchema' in config)&&!('responseSchema' in config));
+ }
+});
+
+test('zero Groq result reaches Gemini Flash-Lite in JSON mode and returns one validated 420 g portion',async t=>{
+ const {vars}=JSON.parse(fs.readFileSync(new URL('../worker/wrangler.jsonc',import.meta.url),'utf8'));
+ const entry={op:'add',name:'Бейглы',grams:420,kcal100:250,protein100:9,fat100:2,carbs100:49};
+ const result={actions:[entry],reply:'Приблизительная пищевая ценность'};
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  const payload=JSON.parse(options.body);
+  if(new URL(url).hostname==='api.groq.com'){
+   calls.push(payload.model);
+   const zero={...entry,kcal100:0,protein100:0,fat100:0,carbs100:0};
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({...result,actions:[zero]})}}]});
+  }
+  calls.push(new URL(url).pathname.split('/models/')[1].split(':')[0]);
+  const config=payload.generationConfig;
+  if(config.responseJsonSchema||config.responseSchema)return Response.json({error:{message:'too many states'}},{status:400});
+  assert.equal(config.responseMimeType,'application/json');
+  assert.match(payload.systemInstruction.parts[0].text,/kcal100/);
+  assert.match(payload.contents.at(-1).parts.at(-1).text,/Бейглы 420 гр/);
+  return answer(JSON.stringify(result));
+ });
+ const req=new Request('https://fixture.test',{method:'POST',headers:{Origin:'https://kolpakov-uz.github.io'},
+  body:JSON.stringify(telegramPayload({mode:'dish',text:'Бейглы 420 гр',diagnostics:1}))});
+ const response=await worker.fetch(req,{...vars,...telegramEnvFixture,GEMINI_KEY:'fixture',GROQ_API_KEY:'fixture'});
+ assert.equal(response.status,200);
+ const payload=await response.json();
+ assert.deepEqual(calls,['openai/gpt-oss-20b',finalModel]);
+ assert.deepEqual(payload.diagnostics.map(d=>d.reason),['zero','ok']);
+ assert.deepEqual(JSON.parse(payload.text),result);
+});
+
+test('local Gemini contract preserves edits, deletes, photo labels, pieces and the eight-action limit',()=>{
+ const food={op:'add',name:'Блюдо',grams:100,kcal100:123,protein100:10,fat100:3,carbs100:14};
+ const check=(...actions)=>foodFormatIssue({actions,reply:'Оценка'});
+ assert.equal(check({...food,count:2,unitGrams:50,foodId:'food-1'},{op:'edit',id:'a',grams:40},
+  {op:'delete',id:'b'},{...food,label:{basisGrams:100,energy:930,energyUnit:'kJ',printedKcal:230}}),'');
+ assert.equal(check(...Array(8).fill(food)),'');
+ assert.equal(check(...Array(9).fill(food)),'actions');
+ assert.equal(check({op:'edit',grams:100}),'target');
+ assert.equal(check({op:'delete',id:'a',grams:100}),'shape');
+ assert.equal(check({...food,grams:undefined}),'grams');
+ assert.equal(check({...food,protein100:null}),'missing_protein');
+ assert.equal(check({...food,count:1.5}),'pieces');
+ assert.equal(check({...food,unitGrams:0}),'unit_weight');
+ assert.equal(check({...food,label:{basisGrams:100,energy:930,energyUnit:'wrong'}}),'label');
+ assert.equal(check({...food,unknown:'unexpected'}),'shape');
+ assert.equal(check({...food,fat100:-1}),'number');
+});
+
+test('Gemini without a schema cannot silently default a missing weight to 100 g or save all-zero food',async t=>{
+ const x=fixture(),food={op:'add',name:'Булочка',kcal100:250,protein100:9,fat100:2,carbs100:49};
+ const results=[food,{...food,grams:70,kcal100:0,protein100:0,fat100:0,carbs100:0},{...food,grams:70}];
+ const calls=backend(t,(_,i)=>answer(JSON.stringify({reply:'Оценка',actions:[results[i-1]]})));
+ const response=await generateContent(x.env,foodRequest({mode:'dish',text:'Булочка'}),'dish');
+ assert.equal(response.status,200);
+ assert.equal(calls.length,3);
+ assert.deepEqual(JSON.parse((await response.json()).candidates[0].content.parts[0].text).actions,[results[2]]);
 });
 
 test('daily quotas move through all three models and are shared across subsequent request modes',async t=>{

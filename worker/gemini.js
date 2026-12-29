@@ -1,14 +1,23 @@
 import {rejection} from './diagnostics.js';
 import {aiFailure,coachText,foodText} from './ai-errors.js';
 import {transcriptionText} from './voice.js';
-import {responseSchema} from './ai-schema.js';
+import {responseSchema,foodFormatIssue} from './ai-schema.js';
 
 const quotaDate = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'});
 const recentCooldowns = new WeakMap();
 const KV_TIMEOUT = 250;
 
 function modelRequest(body, model, mode) {
-  const config = {...body.generationConfig,responseJsonSchema:responseSchema(mode)};
+  const config = {...body.generationConfig};
+  if (mode === 'dish' || mode === 'photo') {
+    // The food prompt describes the JSON. Compiling the full action union on
+    // Gemini can fail with HTTP 400 before generation. Check it locally instead.
+    config.responseMimeType='application/json';
+    delete config.responseJsonSchema;
+    delete config.responseSchema;
+  } else {
+    config.responseJsonSchema=responseSchema(mode);
+  }
   if (!['gemini-4-hydrogen','gemini-3.8-flash'].includes(model)) return {...body,generationConfig:config};
   delete config.temperature;
   delete config.topP;
@@ -155,7 +164,7 @@ export async function generateContent(env, body, mode, requestId='',signal,query
       if (response.ok) {
         try {
           const data=await response.clone().json();
-          if(mode === 'dish' || mode === 'photo')foodText(data,query);
+          if(mode === 'dish' || mode === 'photo')foodText(data,query,foodFormatIssue);
           else if(mode === 'transcribe')transcriptionText(data);
           else coachText(data);
           done?.('ok',response.status);
